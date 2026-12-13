@@ -143,7 +143,8 @@ def test_rtdetr_v2_fit_save_load_resume_and_onnx_parity(tmp_path: Path) -> None:
         indexing="ij",
     )
     fixture = np.ascontiguousarray(np.stack([xx, yy, 0.5 * (xx + yy)], axis=0)[None])
-    # Force deterministic non-zero encoder weights for synthetic tiny ONNX tie-free verification.
+    # Force deterministic non-zero encoder weights for synthetic tiny ONNX verification.
+    torch.manual_seed(123)
     with torch.no_grad():
         for param in reloaded._model.parameters():
             if param.ndim >= 2:
@@ -151,7 +152,23 @@ def test_rtdetr_v2_fit_save_load_resume_and_onnx_parity(tmp_path: Path) -> None:
 
     onnx_path = tmp_path / "rtdetr.onnx"
     contract = reloaded.export_detection_onnx(onnx_path, prep)
-    expected = reloaded.portable_detect_reference(fixture, confidence_threshold=0.0)
+    all_expected = reloaded.portable_detect_reference(fixture, confidence_threshold=0.0)
+    assert len(all_expected) >= 2
+    # Select a confidence cut at the largest score gap among top queries so fp32 noise does
+    # not flip queries right at the encoder's top-k tie boundary.
+    top_n = min(10, len(all_expected) - 1)
+    best_gap = -1.0
+    parity_cut = 0.0
+    for idx in range(top_n):
+        gap = float(all_expected[idx].confidence - all_expected[idx + 1].confidence)
+        if gap > best_gap:
+            best_gap = gap
+            parity_cut = float(
+                0.5 * (all_expected[idx].confidence + all_expected[idx + 1].confidence)
+            )
+    if best_gap <= 2.0 * contract.score_atol:
+        parity_cut = 0.0
+    expected = reloaded.portable_detect_reference(fixture, confidence_threshold=parity_cut)
     assert len(expected) >= 1
 
     ort_any: Any = ort
@@ -164,7 +181,7 @@ def test_rtdetr_v2_fit_save_load_resume_and_onnx_parity(tmp_path: Path) -> None:
         contract.classes,
         width=320,
         height=320,
-        confidence_threshold=0.0,
+        confidence_threshold=parity_cut,
     )
     reading = compare_detections(
         expected,
