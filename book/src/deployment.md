@@ -1,91 +1,61 @@
-# Portable ONNX deployment
+# Portable deployment & ecosystem bridges
 
-The portable unit is a **verified deployment bundle**, not `model.onnx` alone. The graph cannot fully express
-source geometry, tensor preparation, score semantics, operating-point provenance, or file integrity.
+Verified **ONNX Bundle v3** packages unify deployment for both **anomaly detection** and **object detection**,
+paired with checksummed fixtures and a standalone Rust consumer.
 
-## Export from the workbench
+## Exporting a Bundle v3 from Deploy
 
-Train a method whose catalogue advertises ONNX, then choose **Export ONNX**. The generic export job:
+Open **Deploy → Export & Ecosystem**, select a trained run that supports ONNX export (`rtdetr_v2`,
+`torchvision_det`, `ultralytics_yolo`, `dinomaly_custom`, `efficientad_custom`, `patchcore_anomalib`,
+`glass_anomalib`, `dino_memory` in `per_image` mode, or `pixel_reference`), and click **Export Verified
+ONNX Bundle**.
 
-1. loads the fitted model and pinned experiment inputs;
-2. asks the plugin to write a static batch-one ONNX graph;
-3. generates a deterministic, dataset-free prepared tensor;
-4. runs both Python and ONNX Runtime reference paths;
-5. enforces method-declared map and score tolerances;
-6. hashes every payload and atomically publishes the directory.
+Every export job runs deterministic verification before publishing:
 
-Failure or cancellation removes staging. No unverified bundle appears in the export list.
+1. Exports a static batch-one `model.onnx` with experiment preprocessing geometry frozen.
+2. Generates a synthetic prepared input tensor (`fixture/input.f32`).
+3. Compares Python reference outputs against ONNX Runtime (`CPUExecutionProvider`): anomaly map/score parity
+   for anomaly bundles (`fixture/expected-map.f32`) or decoded `boxes`/`scores`/`labels` parity for object
+   detection bundles (`fixture/expected-boxes.json`).
+4. Records SHA-256 digests for all payloads in `manifest.json` (`format_version: 3`) and publishes atomically.
 
-## Bundle v2
+## Running the Rust reference consumer
 
-```text
-onnx-YYYYMMDDTHHMMSSZ-job-N/
-├── manifest.json
-├── model.onnx
-└── fixture/
-    ├── input.f32
-    └── expected-map.f32
-```
-
-The manifest records source experiment identity and configuration, static NCHW float32 shapes, input colour
-and `[0,1]` range, prepared/source coordinate contract, graph names and opset, anomaly-map direction, score
-contract, operating point, pinned region revision, parity tolerances, and SHA-256/size for every payload.
-
-Image score is a discriminated contract:
-
-- `percentile_linear` for `pixel_reference`;
-- `max` or `top_k_mean` for `efficientad_custom`;
-- `tensor` for PatchCore's graph-produced, memory-bank-reweighted paper score.
-- `tensor` for Dinomaly's graph-produced, smoothed top-one-percent score.
-- `tensor` for GLASS's graph-produced discriminator score.
-
-This prevents a consumer from reproducing a heatmap while silently changing the accept/reject decision.
-
-Every method the catalogue lists with ONNX has one of these parity-tested export paths. A new
-plugin is not exportable by default: it must implement and verify the same contract before the UI offers the
-action.
-
-## Rust reference runner
+Build and run the bundled Rust consumer against any exported bundle directory:
 
 ```bash
 cargo build --release --manifest-path deployment/runner/Cargo.toml
 RUNNER=deployment/runner/target/release/anomaly-lab-runner
-$RUNNER verify /path/to/bundle
-$RUNNER infer /path/to/bundle /path/to/prepared-input.f32 --map-out /tmp/map.f32
+
+# Verify payload hashes and fixture parity
+$RUNNER verify /path/to/exports/onnx-.../
+
+# Execute inference on a prepared float32 NCHW tensor
+$RUNNER infer /path/to/exports/onnx-.../ /path/to/prepared-input.f32
 ```
 
-`verify` parses and validates the manifest, rejects unsafe or symlinked payloads, checks sizes and hashes,
-loads the graph through pinned `ort`, runs the bundled fixture, and emits a JSON parity report. `infer`
-accepts exactly the already-prepared little-endian tensor described by the manifest and emits JSON containing
-score, optional operating-point verdict, latency, and map range.
+For anomaly bundles, `infer` emits score, verdict, latency, and optional raw map output; for object detection
+bundles (`output_contract: "boxes"`), it applies confidence filtering and per-class NMS using the manifest's
+class list and emits structured JSON detections.
 
-The reference runner uses ONNX Runtime's CPU provider as a conformance oracle. A hardware integration may
-register CoreML, OpenVINO, TensorRT, CUDA, or a vendor provider supported by its ONNX Runtime build, but must
-run `verify` on the target and record provider/version. Provider selection is deployment configuration; it
-does not alter the bundle.
+The reference runner defaults to CPU as a portable conformance baseline. Target deployments using CoreML,
+OpenVINO, TensorRT, or CUDA should always run `verify` on the target hardware after changing execution
+providers.
 
-## Reproducing preparation in Rust
+## 1-Stage and 2-Stage Interactive Sandbox
 
-The current runtime boundary begins at prepared pixels. A production Rust application must:
+In **Deploy → Sandbox**:
 
-1. decode the source with the declared colour interpretation;
-2. reproduce the pinned region manifest's crop/mask/contain-resize/padding into fixed width and height;
-3. scale channel values to `[0,1]` and arrange contiguous NCHW float32;
-4. run the graph and score contract;
-5. compare against the recorded operating point when that policy is appropriate;
-6. inverse-project the prepared map with the pinned source transform for overlays or localization.
+- Choose a **Stage 1** model (either a detector or an anomaly model) and optionally a **Stage 2** anomaly
+  model to build a **Detector → crop → Anomaly** cascade.
+- Drop any local image file onto `FileDrop` or load a catalog sample, adjust confidence and anomaly
+  thresholds, and inspect Stage 1 boxes alongside per-crop Stage 2 scores, verdicts, and crop heatmaps.
 
-Do not substitute a convenient resize. A graph parity fixture proves the method path only; integration
-parity needs a public source image and the source-to-prepared transform tested across Python and Rust.
+## `vision-guidance` integration bridges
 
-## Hardware handoff checklist
+From **Deploy → Export & Ecosystem**, you can connect object detection directly to `vision-guidance`:
 
-- Copy only the runner and complete bundle.
-- Disconnect network access if offline operation is required.
-- Run `verify` after transfer and after runtime/provider upgrades.
-- Record target, provider, ONNX Runtime version, latency distribution, peak memory, and parity error.
-- Exercise normal, defect, boundary-sized, grayscale/RGB, and non-square source cases.
-- Treat a changed bundle hash or preparation revision as a new deployed model.
-
-The exact internal contract is in the [deployment handbook](https://github.com/VitalyVorobyev/visual-anomaly-lab/blob/main/docs/architecture/deployment.md) and its rationale
-in [ADR-0034](https://github.com/VitalyVorobyev/visual-anomaly-lab/blob/main/docs/adr/0034-portable-models-are-verified-deployment-bundles.md).
+- **Offline proposal export**: click **Export vg-scene-proposals/1** to write scored detector boxes and `8×6`
+  spatial brightness grid features into `artifacts/exp-<id>/`.
+- **Live HTTP bridge**: bind either a trained detector or zero-shot OWLv2 prompts to serve live proposals at
+  `POST /api/ecosystem/vg/propose`.

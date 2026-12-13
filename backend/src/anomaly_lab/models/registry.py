@@ -113,6 +113,42 @@ def _subspace_ad() -> type[AnomalyModel]:
     return SubspaceAdModel
 
 
+def _rtdetr_v2() -> type[AnomalyModel]:
+    from anomaly_lab.models.rtdetr_v2 import RtDetrV2Model
+
+    return RtDetrV2Model
+
+
+def _torchvision_det() -> type[AnomalyModel]:
+    from anomaly_lab.models.torchvision_det import TorchVisionDetModel
+
+    return TorchVisionDetModel
+
+
+def _owlv2_zeroshot() -> type[AnomalyModel]:
+    from anomaly_lab.models.owlv2_zeroshot import Owlv2ZeroshotModel
+
+    return Owlv2ZeroshotModel
+
+
+def _vm_shape_matcher() -> type[AnomalyModel]:
+    from anomaly_lab.models.vm_shape_matcher import VmShapeMatcherModel
+
+    return VmShapeMatcherModel
+
+
+def _vm_blob_detector() -> type[AnomalyModel]:
+    from anomaly_lab.models.vm_blob_detector import VmBlobDetectorModel
+
+    return VmBlobDetectorModel
+
+
+def _ultralytics_yolo() -> type[AnomalyModel]:
+    from anomaly_lab.models.ultralytics_yolo import UltralyticsYoloModel
+
+    return UltralyticsYoloModel
+
+
 # `efficientad_custom` cost exactly one entry and one module in M6 — no route, no schema, no
 # line of TypeScript — which is the prediction ADR-0007 made. It started as a second
 # implementation measured against the anomalib-wrapped `efficientad_anomalib`, which has
@@ -168,6 +204,12 @@ LOADERS: dict[str, Callable[[], type[AnomalyModel]]] = {
     "dino_linear_seg": _dino_linear_seg,
     "color_detector": _color_detector,
     "dino_linear_det": _dino_linear_det,
+    "rtdetr_v2": _rtdetr_v2,
+    "torchvision_det": _torchvision_det,
+    "owlv2_zeroshot": _owlv2_zeroshot,
+    "vm_shape_matcher": _vm_shape_matcher,
+    "vm_blob_detector": _vm_blob_detector,
+    "ultralytics_yolo": _ultralytics_yolo,
 }
 
 
@@ -190,6 +232,12 @@ STATUS: dict[str, MethodStatus] = {
     "dino_linear_seg": MethodStatus.SUPPORTED,
     "color_detector": MethodStatus.FLOOR,
     "dino_linear_det": MethodStatus.EXPERIMENTAL,
+    "rtdetr_v2": MethodStatus.EXPERIMENTAL,
+    "torchvision_det": MethodStatus.EXPERIMENTAL,
+    "owlv2_zeroshot": MethodStatus.EXPERIMENTAL,
+    "vm_shape_matcher": MethodStatus.EXPERIMENTAL,
+    "vm_blob_detector": MethodStatus.EXPERIMENTAL,
+    "ultralytics_yolo": MethodStatus.EXPERIMENTAL,
 }
 
 # The method a new experiment of each task starts from — one per task, so the answer is never
@@ -224,6 +272,8 @@ def describe(key: str) -> ModelDescription:
         capabilities=model_class.capabilities(),
         availability=model_class.availability(),
         status=STATUS.get(key, MethodStatus.EXPERIMENTAL),
+        license=model_class.license,
+        license_tier=model_class.license_tier,
         recommended_for=[task for task, method in RECOMMENDED.items() if method == key],
         config_schema=model_class.config_model().model_json_schema(),
     )

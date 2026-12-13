@@ -1,195 +1,188 @@
 /**
- * The shell: what is true on every screen.
- *
- * The old header set the wordmark at `text-sm` — the same size as the navigation links
- * beside it — so nothing in it was more important than anything else, and the active route
- * was distinguished only by font weight. It also had no way to tell whether the backend was
- * up: that fact lived exclusively on `/health`, which is the one screen you cannot reach a
- * conclusion from if the sidecar has died while you were on another one.
+ * Smart Vision Lab Studio shell built on `@vitavision/workbench`.
  */
 
-import { NavLink, Outlet } from "react-router";
+import { useEffect, useMemo } from "react";
+import {
+  BarChart3,
+  Cpu,
+  Database,
+  FolderPlus,
+  GitCompare,
+  PencilRuler,
+  Rocket,
+} from "lucide-react";
 
-import { ThemeToggle, Tooltip, TooltipProvider, cn, focusRing } from "@vitavision/ui";
+import {
+  Badge,
+  Button,
+  Select,
+  ThemeToggle,
+  Toaster,
+  TooltipProvider,
+  type ReadoutItem,
+} from "@vitavision/ui";
+import { AppShell, NavRail, NavRailItem, StatusBar } from "@vitavision/workbench";
+
+import { ImportDrawer } from "./components/ImportDrawer";
+import { useDatasets } from "./hooks/useCatalog";
 import { useHealth } from "./hooks/useHealth";
+import { useLabStore, type WorkspaceId } from "./store/useLabStore";
 import { THEME_STORAGE_KEY } from "./themeStorageKey";
+import { AnnotateWorkspace } from "./workspaces/annotate/AnnotateWorkspace";
+import { CompareWorkspace } from "./workspaces/compare/CompareWorkspace";
+import { DataWorkspace } from "./workspaces/data/DataWorkspace";
+import { DeployWorkspace } from "./workspaces/deploy/DeployWorkspace";
+import { EvaluateWorkspace } from "./workspaces/evaluate/EvaluateWorkspace";
+import { TrainWorkspace } from "./workspaces/train/TrainWorkspace";
 
-const NAV = [
-  { to: "/", label: "Datasets", end: true },
-  { to: "/experiments", label: "Experiments", end: false },
-  { to: "/compare", label: "Compare", end: false },
-];
+const WORKSPACE_META: Record<WorkspaceId, { label: string; subtitle: string }> = {
+  data: { label: "Data", subtitle: "Browse frames, channels, truth, and anomaly triage" },
+  annotate: { label: "Annotate", subtitle: "Draw boxes, refine masks, and run auto-labeling" },
+  train: { label: "Train", subtitle: "Compose detection & anomaly runs with live curves" },
+  evaluate: { label: "Evaluate", subtitle: "Inspect KPI metrics, PR/ROC curves, and mistakes" },
+  compare: { label: "Compare", subtitle: "Benchmark runs side by side on the same split" },
+  deploy: { label: "Deploy", subtitle: "Test 1-/2-stage inference & export ONNX / vision-guidance" },
+};
 
-/**
- * The shell, with a height chain rather than a document that grows.
- *
- * `h-full` + `min-h-0` down to `main` is what lets a route say "the canvas takes what is
- * left" and have that mean something. Without it `flex-1` is measured against content
- * height, the image sizes itself, and a screen whose whole job is looking at a picture
- * spends its first third on chrome.
- *
- * `h-full` rather than `h-screen`: the frame resolves against `#root`, which `styles.css`
- * pins to the visible area, instead of against `100vh`, which can exceed it and leak a
- * second scrollbar onto the document. The header needs no `sticky` now that nothing above
- * `main` can scroll -- it is simply the first flex row, and `z-40` still orders it above
- * the content it overlaps when a popup opens.
- *
- * The header is full-bleed at the same gutter the dataset band uses, so the wordmark, a
- * page title and a section strip share one left edge. A centred cap here would have to
- * agree with two different measures below -- 72rem for reading, 100rem for workspaces --
- * and can only ever match one.
- */
-export function App() {
+export default function App() {
+  const ws = useLabStore((s) => s.ws);
+  const datasetId = useLabStore((s) => s.datasetId);
+  const setWorkspace = useLabStore((s) => s.setWorkspace);
+  const selectDataset = useLabStore((s) => s.selectDataset);
+  const setImportDrawerOpen = useLabStore((s) => s.setImportDrawerOpen);
+  const syncFromLocation = useLabStore((s) => s.syncFromLocation);
+
+  const healthQuery = useHealth();
+  const datasetsQuery = useDatasets();
+  const datasets = useMemo(() => datasetsQuery.data ?? [], [datasetsQuery.data]);
+
+  useEffect(() => {
+    const onPopState = () => syncFromLocation();
+    globalThis.addEventListener("popstate", onPopState);
+    return () => globalThis.removeEventListener("popstate", onPopState);
+  }, [syncFromLocation]);
+
+  useEffect(() => {
+    if (datasetId === null && datasets.length > 0) {
+      selectDataset(datasets[0]!.id);
+    }
+  }, [datasetId, datasets, selectDataset]);
+
+  const activeDataset = datasets.find((d) => d.id === datasetId) ?? null;
+  const health = healthQuery.data;
+
+  const statusStart: ReadoutItem[] = [
+    {
+      label: "Backend",
+      value: healthQuery.isError
+        ? "offline"
+        : health
+          ? `v${health.version}`
+          : "connecting…",
+    },
+    {
+      label: "Device",
+      value: health?.preferred_device ?? "—",
+    },
+    {
+      label: "Extras",
+      value: health?.extras
+        ? Object.entries(health.extras)
+            .filter(([, ok]) => ok)
+            .map(([k]) => k)
+            .join(", ") || "core"
+        : "—",
+    },
+  ];
+
+  const statusEnd: ReadoutItem[] = activeDataset
+    ? [
+        { label: "Dataset", value: activeDataset.name },
+        { label: "Samples", value: String(activeDataset.samples) },
+        { label: "Images", value: String(activeDataset.images) },
+      ]
+    : [{ label: "Dataset", value: "none selected" }];
+
   return (
     <TooltipProvider>
-      <div
-        data-layout="shell"
-        className="flex h-full flex-col overflow-hidden bg-ground text-fg"
-      >
-        <header className="relative z-40 border-b border-line bg-ground/85 backdrop-blur-sm">
-          <div className="flex items-center gap-6 px-5 py-3 lg:px-6">
-            <Wordmark />
+      <AppShell
+        storageKey="alab:shell"
+        header={
+          <div className="flex items-center justify-between gap-3 border-b border-line bg-surface px-4 py-2">
+            <div className="flex items-center gap-3">
+              <span className="text-sm font-semibold tracking-tight text-fg">
+                Smart Vision Lab
+              </span>
+              <Badge tone="info">{WORKSPACE_META[ws].label}</Badge>
+              <span className="hidden text-xs text-fg-subtle md:inline">
+                {WORKSPACE_META[ws].subtitle}
+              </span>
+            </div>
 
-            <nav className="flex items-center gap-1" aria-label="Main">
-              {NAV.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.end}
-                  className={({ isActive }) =>
-                    cn(
-                      "rounded-control px-2.5 py-1 text-sm transition-colors",
-                      focusRing,
-                      isActive
-                        ? "bg-raised font-medium text-fg"
-                        : "text-fg-muted hover:bg-raised/60 hover:text-fg",
-                    )
-                  }
-                >
-                  {item.label}
-                </NavLink>
-              ))}
-            </nav>
-
-            <div className="ml-auto flex items-center gap-3">
-              <BackendStatus />
+            <div className="flex items-center gap-2">
+              <Select
+                aria-label="Active dataset"
+                value={datasetId !== null ? String(datasetId) : ""}
+                onValueChange={(v) => selectDataset(v ? Number(v) : null)}
+                options={datasets.map((d) => ({
+                  value: String(d.id),
+                  label: `${d.name} (${d.samples})`,
+                }))}
+                placeholder={datasets.length === 0 ? "No datasets" : "Choose dataset"}
+                className="min-w-52"
+              />
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<FolderPlus className="size-3.5" />}
+                onClick={() => setImportDrawerOpen(true)}
+              >
+                Import
+              </Button>
               <ThemeToggle storageKey={THEME_STORAGE_KEY} />
             </div>
           </div>
-        </header>
-
-        <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <Outlet />
-        </main>
-      </div>
+        }
+        rail={
+          <NavRail
+            value={ws}
+            onValueChange={(next) => setWorkspace(next as WorkspaceId)}
+          >
+            <NavRailItem value="data" label="Data" icon={<Database className="size-4" />} />
+            <NavRailItem
+              value="annotate"
+              label="Annotate"
+              icon={<PencilRuler className="size-4" />}
+            />
+            <NavRailItem value="train" label="Train" icon={<Cpu className="size-4" />} />
+            <NavRailItem
+              value="evaluate"
+              label="Evaluate"
+              icon={<BarChart3 className="size-4" />}
+            />
+            <NavRailItem
+              value="compare"
+              label="Compare"
+              icon={<GitCompare className="size-4" />}
+            />
+            <NavRailItem value="deploy" label="Deploy" icon={<Rocket className="size-4" />} />
+          </NavRail>
+        }
+        main={
+          <>
+            {ws === "data" && <DataWorkspace />}
+            {ws === "annotate" && <AnnotateWorkspace />}
+            {ws === "train" && <TrainWorkspace />}
+            {ws === "evaluate" && <EvaluateWorkspace />}
+            {ws === "compare" && <CompareWorkspace />}
+            {ws === "deploy" && <DeployWorkspace />}
+            <ImportDrawer />
+          </>
+        }
+        bottom={<StatusBar start={statusStart} end={statusEnd} />}
+      />
+      <Toaster />
     </TooltipProvider>
   );
 }
-
-/**
- * The default: a column of prose, forms and tables, capped at a readable width.
- *
- * Everything that is read rather than looked at lives here. `max-w-6xl` is the measure
- * that keeps a metric table and a paragraph scannable on a wide display.
- */
-export function ReadingLayout() {
-  return (
-    <div
-      data-layout="reading"
-      /* The gutter is reserved whether or not the content overflows, so moving between a
-         short screen and a tall one cannot shift the centred column sideways. */
-      className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]"
-    >
-      <div className="mx-auto w-full max-w-6xl px-6 py-8">
-        <Outlet />
-      </div>
-    </div>
-  );
-}
-
-/**
- * The layout for dataset work is `routes/dataset/DatasetLayout`, which lives beside the
- * tabs it serves because it carries their shared band as well as their scroll contract.
- * It has the same shape as this file's other two: it does not scroll, and the route below
- * it names its one scroll region.
- */
-
-/**
- * The layout for screens whose content is an image.
- *
- * Two differences from the reading layout, both for the same reason. There is no width
- * cap: 72rem is right for prose and wrong for a photograph someone is inspecting, which
- * should use the window it was given. And the route gets the viewport's height as a flex
- * child rather than growing the page, so a canvas can fill what the header and the toolbar
- * leave rather than sizing itself and letting the page scroll.
- *
- * A nested layout route rather than a flag the shell reads off the URL: the routes that
- * want this are listed in one place, in `main.tsx`, next to the ones that do not.
- */
-export function CanvasLayout({ flush = false }: { flush?: boolean }) {
-  return (
-    <div
-      data-layout="canvas"
-      className={cn(
-        "flex min-h-0 flex-1 flex-col overflow-hidden",
-        !flush && "gap-3 px-4 py-3",
-      )}
-    >
-      <Outlet />
-    </div>
-  );
-}
-
-/**
- * The mark is an aperture: concentric rings around a point, which is both what a lens is
- * and what this application draws over and over — a map with a hot spot in it.
- */
-function Wordmark() {
-  return (
-    <span className="flex shrink-0 items-center gap-2">
-      <svg viewBox="0 0 16 16" className="size-4 text-signal" aria-hidden>
-        <circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" strokeWidth="1.25" />
-        <circle cx="8" cy="8" r="3.5" fill="none" stroke="currentColor" strokeWidth="1.25" />
-        <circle cx="8" cy="8" r="1.25" fill="currentColor" />
-      </svg>
-      <span className="text-sm font-semibold tracking-tight text-fg">anomaly lab</span>
-    </span>
-  );
-}
-
-/**
- * Whether the sidecar is answering, in the corner, always.
- *
- * `useHealth` already polls every five seconds for the health screen; mounting it here
- * costs nothing extra because TanStack Query dedupes the two subscribers onto one request.
- */
-function BackendStatus() {
-  const { data, error, isPending } = useHealth();
-
-  const state = error ? "down" : isPending && data === undefined ? "connecting" : "up";
-  const copy = {
-    up: "Backend is answering",
-    down: "Backend is not reachable. Start it with scripts/dev-backend.sh.",
-    connecting: "Contacting the backend…",
-  }[state];
-
-  return (
-    <Tooltip content={copy}>
-      <span className="flex items-center gap-1.5" role="status" aria-label={copy}>
-        <span
-          className={cn(
-            "size-1.5 rounded-full",
-            state === "up" && "bg-normal",
-            state === "down" && "bg-defect",
-            state === "connecting" && "animate-pulse bg-warn",
-          )}
-          aria-hidden
-        />
-        <span className="font-mono text-[11px] text-fg-subtle">
-          {state === "up" ? "online" : state}
-        </span>
-      </span>
-    </Tooltip>
-  );
-}
-

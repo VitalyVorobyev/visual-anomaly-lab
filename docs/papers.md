@@ -19,6 +19,11 @@ produce source-frame maps under the shared evaluation protocol. Gate results are
 | `dino_memory` (`local_knn`) | one bank per patch position, searched over a window | ours: the registration-aware middle between the two rows above |
 | `subspace_ad` | PCA of frozen patch features; a patch scores its residual against the normal subspace | SubspaceAD (Lendering et al., CVPR 2026). Its layer window, "layers 22-28 of 40", means two different things at any other depth (ADR-0038) |
 | `anomalyvfm_anomalib` | a RADIO encoder adapted once on synthetic anomalies; zero-shot, the published checkpoint | [AnomalyVFM](https://arxiv.org/abs/2601.20524) |
+| `rtdetr_v2` | end-to-end transformer object detector | [RT-DETRv2](https://arxiv.org/abs/2407.17140) |
+| `torchvision_det` | Faster R-CNN / RetinaNet / FCOS / SSDlite FPN object detectors | [TorchVision Detection](https://pytorch.org/vision/stable/models.html#object-detection) |
+| `owlv2_zeroshot` | open-vocabulary zero-shot text-prompted object detector | [OWLv2](https://arxiv.org/abs/2306.09683) |
+| `vm_shape_matcher`, `vm_blob_detector` | classical geometric edge-template and adaptive blob detectors | `vision-metrology` |
+| `ultralytics_yolo` | optional YOLO object detector (`--extra yolo`, AGPL-3.0) | Ultralytics YOLO |
 
 The wrapper baseline is [anomalib](https://github.com/open-edge-platform/anomalib), pinned to 2.6.0 — an
 implementation source, not the specification of our method or evaluation contracts (ADR-0029).

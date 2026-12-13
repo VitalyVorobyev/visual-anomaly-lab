@@ -8,7 +8,7 @@ Training, inference and import are long-running. They must be asynchronous from 
 view, expose progress, logs, completion and failure, and be cancellable when a run is clearly going
 nowhere.
 
-Running this work inside the API process (see ADR-0003) is tempting and wrong. PyTorch with MPS is
+Running this work inside the API process is tempting and wrong. PyTorch with MPS is
 not fork-safe and interacts badly with an event loop; a run that exhausts unified memory takes the
 server down with it; Python does not reliably return large allocations to the OS, so a long-lived
 server accumulates memory across runs; and a thread inside a C extension cannot be cancelled.

@@ -19,6 +19,9 @@ def test_health_reports_version_schema_and_paths(client: TestClient, settings: S
     assert body["db_path"] == str(settings.db_path)
     assert body["data_dir"] == str(settings.data_dir)
     assert body["started_at"]
+    assert body["enabled_tasks"] == ["object_detection", "anomaly"]
+    assert set(body["extras"]) == {"dl", "metrology", "yolo"}
+    assert body["preferred_device"] in {"mps", "cpu"}
 
 
 def test_lifespan_applies_the_schema(client: TestClient, settings: Settings) -> None:
@@ -32,10 +35,16 @@ def test_health_is_served_under_the_api_prefix(client: TestClient) -> None:
     assert client.get("/health").status_code == 404
 
 
-def test_dev_cors_allows_the_tauri_webview_origin(client: TestClient) -> None:
-    """The desktop WebView origin is not a localhost port; it needs explicit coverage."""
+def test_dev_cors_allows_loopback_ip_origin(client: TestClient) -> None:
+    """Loopback IP dev-server origin is allowed alongside localhost."""
+    response = client.get("/api/health", headers={"Origin": "http://127.0.0.1:5173"})
+    assert response.headers["access-control-allow-origin"] == "http://127.0.0.1:5173"
+
+
+def test_dev_cors_rejects_tauri_origin(client: TestClient) -> None:
+    """The Tauri desktop shell is retired; only loopback browser origins are permitted."""
     response = client.get("/api/health", headers={"Origin": "tauri://localhost"})
-    assert response.headers["access-control-allow-origin"] == "tauri://localhost"
+    assert "access-control-allow-origin" not in response.headers
 
 
 def test_dev_cors_allows_the_vite_dev_server(client: TestClient) -> None:

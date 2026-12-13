@@ -38,10 +38,9 @@ visual-anomaly-lab/
 │   ├── research/                   # sweeps run outside the app (ADR-0038); ruff- and mypy-checked, never packaged
 │   └── tests/                      # pytest: unit + API-level with a temp data dir; test_dl_*.py need torch
 │
-├── frontend/                       # React + TypeScript + Vite (package.json, bun.lock)
-│   ├── src/                        # api client (generated.ts), hooks, routes, components
-│   └── src-tauri/                  # Rust desktop shell: sidecar spawn, port handoff, teardown
-├── deployment/runner/              # Rust reference runner for ONNX bundles
+├── frontend/                       # React + TypeScript + Vite SPA (package.json, bun.lock)
+│   └── src/                        # api client (generated.ts), store, hooks, workspaces, components
+├── deployment/runner/              # Rust reference runner for ONNX Bundle v3
 │
 ├── datasets/                       # GITIGNORED — public reference datasets, credited in README.md
 └── data/                           # GITIGNORED — all app-managed state
@@ -59,15 +58,13 @@ visual-anomaly-lab/
 Source images are not in this tree. They live outside the working directory and are reached by absolute
 path (ADR-0022), so `git add` cannot reach them.
 
-**One repository, no monorepo orchestration.** The Python service, the React app and the Rust shell are
-developed together, change together and ship as one desktop application, so a cross-cutting change (a
-route, its generated TypeScript type and the screen that reads it) lands in one commit. Each stack keeps
-its native tool — `uv` owns `backend/`, `bun` + `cargo` own `frontend/` and `deployment/runner/` — and
-`scripts/` glues them together; lockfiles are committed. There is no Nx, Turborepo, Bazel or Pants, so
-there is no single `build` or `test` command and CI re-runs whole-stack checks rather than only what
-changed. The two halves are coupled only by the HTTP contract, which the generated client checks
-(ADR-0012). `src-tauri/` sits inside `frontend/` because the Tauri CLI expects it beside the web app it
-wraps, and the shell is a delivery mechanism for the frontend rather than a peer component.
+**One repository, no monorepo orchestration.** The Python backend, React web app and Rust ONNX runner
+are developed together and change together, so a cross-cutting change (a route, its generated TypeScript
+type and the workspace that reads it) lands in one commit. Each stack keeps its native tool — `uv` owns
+`backend/`, `bun` owns `frontend/`, `cargo` owns `deployment/runner/` — and `scripts/` glues them
+together; lockfiles are committed. There is no Nx, Turborepo, Bazel or Pants, so there is no single
+`build` or `test` command and CI re-runs stack checks rather than only what changed. The backend and
+frontend are coupled only by the HTTP/WebSocket contract, which the generated client checks (ADR-0012).
 
 ## Data directory
 

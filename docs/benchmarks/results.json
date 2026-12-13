@@ -45,6 +45,24 @@
   },
   "dino_linear_det": {
    "family": "detection linear head on frozen DINO"
+  },
+  "rtdetr_v2": {
+   "family": "detection RT-DETRv2 transformer"
+  },
+  "torchvision_det": {
+   "family": "detection torchvision FPN (Faster R-CNN / FCOS / RetinaNet)"
+  },
+  "owlv2_zeroshot": {
+   "family": "zero-shot open-vocabulary detection"
+  },
+  "vm_shape_matcher": {
+   "family": "classical edge-template detector (vision-metrology)"
+  },
+  "vm_blob_detector": {
+   "family": "classical adaptive blob detector (vision-metrology)"
+  },
+  "ultralytics_yolo": {
+   "family": "optional YOLO detector (AGPL-3.0 extra)"
   }
  },
  "quality_protocols": [

@@ -11,18 +11,24 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from anomaly_lab import __version__
 from anomaly_lab.api.errors import install_error_handlers
 from anomaly_lab.api.routers import annotations as annotation_routes
 from anomaly_lab.api.routers import (
+    auto_label,
     compare,
     datasets,
+    ecosystem,
     experiments,
     explore,
+    fs,
     health,
     image_truth,
     images,
@@ -32,6 +38,7 @@ from anomaly_lab.api.routers import (
     reference_packs,
     region_preview,
     region_profiles,
+    sandbox,
     segment_assist,
     splits,
     studio,
@@ -48,13 +55,8 @@ from anomaly_lab.owned_storage import remove_orphan_experiment_artifacts
 
 logger = logging.getLogger(__name__)
 
-# The Tauri v2 WebView serves the app from `tauri://localhost` on macOS and
-# `http://tauri.localhost` on Windows — neither is a localhost *port*, so a regex that
-# only covers `http://localhost:*` lets the browser path work while the desktop path
-# fails on CORS. Development affordance only; disabled by ANOMALY_LAB_DEV_CORS=false.
-DEV_ORIGIN_REGEX = (
-    r"^(https?://(localhost|127\.0\.0\.1)(:\d+)?|tauri://localhost|https?://tauri\.localhost)$"
-)
+# Development affordance only; disabled by ANOMALY_LAB_DEV_CORS=false.
+DEV_ORIGIN_REGEX = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
 
 
 @asynccontextmanager
@@ -143,10 +145,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     app.include_router(annotation_routes.router)
+    app.include_router(auto_label.router)
     app.include_router(compare.router)
     app.include_router(datasets.router)
+    app.include_router(ecosystem.router)
     app.include_router(experiments.router)
     app.include_router(explore.router)
+    app.include_router(fs.router)
     app.include_router(health.router)
     app.include_router(image_truth.router)
     app.include_router(images.router)
@@ -157,8 +162,40 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(reference_packs.router)
     app.include_router(region_preview.router)
     app.include_router(region_profiles.router)
+    app.include_router(sandbox.router)
     app.include_router(segment_assist.router)
     app.include_router(splits.router)
     app.include_router(studio.router)
     app.include_router(ws.router)
+
+    if settings.static_dir is not None:
+        _mount_spa(app, settings.static_dir)
+
     return app
+
+
+def _mount_spa(app: FastAPI, static_dir: Path) -> None:
+    """Serve the built React studio SPA without shadowing `/api` or `/ws` routes."""
+    root = static_dir.resolve()
+    assets_dir = root / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="spa-assets")
+
+    index_html = root / "index.html"
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa(full_path: str) -> FileResponse:
+        if (
+            full_path == "api"
+            or full_path.startswith("api/")
+            or full_path == "ws"
+            or full_path.startswith("ws/")
+        ):
+            raise HTTPException(status_code=404, detail="Not Found")
+        if full_path:
+            candidate = (root / full_path).resolve()
+            if candidate.is_relative_to(root) and candidate.is_file():
+                return FileResponse(candidate)
+        if not index_html.is_file():
+            raise HTTPException(status_code=404, detail="Web studio bundle not found")
+        return FileResponse(index_html)

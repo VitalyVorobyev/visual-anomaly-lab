@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use anomaly_lab_runner::{Bundle, write_f32};
+use anomaly_lab_runner::{LoadedBundle, write_f32};
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 
@@ -23,9 +23,12 @@ enum Command {
         bundle: PathBuf,
         #[arg(long)]
         input: PathBuf,
-        /// Optional little-endian float32 anomaly-map output.
+        /// Optional little-endian float32 anomaly-map output (anomaly bundles only).
         #[arg(long)]
         map_output: Option<PathBuf>,
+        /// Optional confidence override for object-detection bundles.
+        #[arg(long)]
+        confidence: Option<f32>,
     },
 }
 
@@ -46,23 +49,33 @@ fn main() {
 fn run() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
-        Command::Verify { bundle } => {
-            let report = Bundle::open(bundle)?.verify_fixture()?;
-            println!("{}", serde_json::to_string(&report)?);
-        }
+        Command::Verify { bundle } => match LoadedBundle::open(bundle)? {
+            LoadedBundle::Anomaly(b) => {
+                println!("{}", serde_json::to_string(&b.verify_fixture()?)?);
+            }
+            LoadedBundle::Detection(b) => {
+                println!("{}", serde_json::to_string(&b.verify_fixture()?)?);
+            }
+        },
         Command::Infer {
             bundle,
             input,
             map_output,
-        } => {
-            let bundle = Bundle::open(bundle)?;
-            let (report, map) = bundle.infer_file(input)?;
-            if let Some(path) = map_output {
-                write_f32(&path, &map)
-                    .with_context(|| format!("write anomaly map {}", path.display()))?;
+            confidence,
+        } => match LoadedBundle::open(bundle)? {
+            LoadedBundle::Anomaly(b) => {
+                let (report, map) = b.infer_file(input)?;
+                if let Some(path) = map_output {
+                    write_f32(&path, &map)
+                        .with_context(|| format!("write anomaly map {}", path.display()))?;
+                }
+                println!("{}", serde_json::to_string(&report)?);
             }
-            println!("{}", serde_json::to_string(&report)?);
-        }
+            LoadedBundle::Detection(b) => {
+                let report = b.infer_file(input, confidence)?;
+                println!("{}", serde_json::to_string(&report)?);
+            }
+        },
     }
     Ok(())
 }

@@ -76,6 +76,9 @@ export function MethodCard({
           </Badge>
         ))}
         {!capabilities.requires_training && <Badge tone="neutral">no training</Badge>}
+        <Badge tone={method.license_tier === "permissive" ? "neutral" : "warning"}>
+          {method.license}
+        </Badge>
         <Badge tone="neutral">
           <span className="font-mono">{capabilities.preferred_device}</span>
         </Badge>

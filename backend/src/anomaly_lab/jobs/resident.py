@@ -41,6 +41,7 @@ import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, cast
 
 from anomaly_lab.config import Settings
 from anomaly_lab.experiments.train import MODEL_SUBDIR
@@ -381,6 +382,43 @@ class ResidentWorker:
             self._requests += 1
             self._arm_idle_timer()
             return result, warm
+
+    async def predict_file(
+        self,
+        experiment_id: int,
+        image_path: Path,
+        *,
+        include_heatmap: bool = True,
+    ) -> tuple[dict[str, Any], bool]:
+        """Run single-image inference on `image_path` under the single resident lock."""
+        async with self._lock:
+            model_dir = self._settings.experiment_dir(experiment_id) / MODEL_SUBDIR
+            if model_dir.is_dir():
+                generation = await asyncio.to_thread(generation_of, model_dir)
+            else:
+                generation = f"zeroshot:{experiment_id}"
+            warm = self._matches("sandbox", str(experiment_id), generation)
+            try:
+                if not warm:
+                    await self._kill()
+                    await self._spawn(
+                        kind="sandbox",
+                        key=str(experiment_id),
+                        generation=generation,
+                        module="anomaly_lab.jobs.sandbox_worker",
+                        args=(str(experiment_id),),
+                        experiment_id=experiment_id,
+                    )
+                result = await self._exchange(
+                    {"image_path": str(image_path), "include_heatmap": include_heatmap}
+                )
+            except ResidentError:
+                await self._kill()
+                raise
+
+            self._requests += 1
+            self._arm_idle_timer()
+            return cast(dict[str, Any], result), warm
 
     # -- process management ------------------------------------------------------
 

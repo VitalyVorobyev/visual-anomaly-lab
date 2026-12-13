@@ -77,8 +77,11 @@ export function useHotkeys(
   options: HotkeyOptions = {},
 ): void {
   const current = useRef(handler);
-  current.current = handler;
   const allowModifiers = options.allowModifiers ?? false;
+
+  useEffect(() => {
+    current.current = handler;
+  }, [handler]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

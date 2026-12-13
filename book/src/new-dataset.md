@@ -1,128 +1,52 @@
 # A new dataset, end to end
 
-This workflow is the recommended order for an unfamiliar inspection problem. It minimizes the risk of
-spending hours training a model against a data or evaluation mistake.
+Follow this workflow when approaching a new inspection or robot-guidance problem.
 
 ## 1. Define the unit of independence
 
-Decide what one `Sample` means before importing. It should be the physical or logical unit that may appear
-in exactly one split. If one part has top, side, and infrared images, those are three `Image` records of one
-sample—not three samples. Otherwise near-duplicate views can leak between training and test.
+Decide what constitutes one `Sample` before importing. Every view of the same physical part (brightfield,
+darkfield, dome, top/side) should belong to **one sample** so views of the same part never leak across train
+and test subsets.
 
-Write down:
+## 2. Import without modifying source files
 
-- how sample identity is recovered from paths or a table;
-- which images are channels or views of the same sample;
-- normal and defect labels, including unknown/unlabelled cases;
-- whether a provider split is authoritative;
-- where pixel masks live and which image coordinates they use.
+Open **Import** (or **Data**) and select the adapter matching your layout:
 
-## 2. Import without changing the source
+- `coco_detection` or `yolo_detection` for labeled bounding-box datasets (initial box revisions materialize
+  on commit);
+- `vg_survey_scenes` for `vg-survey-scenes/1` captures;
+- `csv_table` when a CSV defines paths, labels, channels, masks, or subsets;
+- `folder_classes` for normal / defect / unlabeled directory trees;
+- `channel_folders` when filenames align multiple channel folders into one part.
 
-Choose the adapter matching the evidence you have:
+Scan first, review warnings (missing views, duplicate hashes, unreadable files), and commit.
 
-- `csv_table` when a CSV explicitly names paths, labels, channels, masks, or subsets;
-- `folder_classes` when each image is a sample and folder names carry labels;
-- `channel_folders` when filenames connect several channel folders into one sample.
+## 3. Verify and complete truth
 
-Run scan, inspect warnings and counts, then commit the manifest. Do not “fix” an ambiguous scan by moving
-source files until it looks right; configure or extend the adapter so the interpretation is repeatable.
+- For **object detection**, open **Annotate** to verify imported boxes or draw missing ones (`B`), optionally
+  bootstrapping boxes via **Auto-Label** (`owlv2` prompts or a scored detector). Click **Complete (`C`)** to
+  freeze revisions.
+- For **anomaly detection**, open **Data** and inspect sample labels (`n` normal, `d` defect, `u` unlabeled)
+  and multi-channel views.
 
-## 3. Verify labels and masks
+## 4. Create a split and train a baseline ladder
 
-Browse a balanced selection of normal, defect, and unknown samples. The sample viewer draws each image's
-truth over it by default: a class region filled in its class's colour, a box as a rectangle tagged with its
-class, an imported defect mask as an outline. The **Truth** switch and its opacity slider sit in the rail's
-View section, with a legend of the classes the sample shows. Open several source masks over their
-images this way. Masks offset by a resize or crop are worse than absent because pixel metrics will still produce
-plausible numbers. Correct source metadata or create annotation revisions before training.
+In **Train → New Run**, generate a preset split (or keep an imported split) and progress from fast
+baselines to higher-capacity models on the **exact same split**:
 
-To see what a frozen encoder makes of the data before training anything, switch on **Explore** in the
-sample viewer's rail. **Similar** marks every patch the encoder finds like the one clicked (shift-click
-one it should not match), coloured over this image's own range, which the rail states; **Clusters**
-groups the image's own patches, K from 2 to 12, with edges that follow the features rather than the patch
-grid; **PCA** shows the
-features' three main directions as false colour; **SAM** asks MobileSAM for masks; **Text** takes a
-phrase — "candle", "the cap" — and asks SAM 3 for a mask of every instance of it, each in its own colour
-and listed with SAM 3's score. SAM 3 finds objects and parts well and rarely finds a defect by the
-defect's name, so ask for the thing rather than the flaw. Its weights are gated: request access at
-[facebook/sam3](https://huggingface.co/facebook/sam3), set `HF_TOKEN` for the approved account (or sign
-in with `hf auth login`), then accept the SAM License and download the 3.4 GB checkpoint once from the
-Text mode itself. The first phrase after SAM 3 was idle loads it, which takes a while; a further phrase
-on the same image takes a fraction of a second. It is for intuition:
-nothing is stored or scored, and it draws above the truth, which dims while Explore is on. The first click on an image loads and runs the encoder, which takes seconds;
-later clicks on it are immediate. **Send to editor** carries the current mask — the thresholded similarity,
-the picked cluster, the chosen SAM mask or the picked SAM 3 instance — into the annotation editor as a
-suggestion to accept or discard.
+- **Object detection**: `vm_shape_matcher` / `vm_blob_detector` or `owlv2_zeroshot` → `rtdetr_v2` /
+  `torchvision_det`.
+- **Anomaly detection**: `pixel_reference` → `dino_memory` (`global_knn`) / `subspace_ad` →
+  `patchcore_anomalib` / `efficientad_custom` / `dinomaly_custom`.
 
-For unannotated defects, use the canvas polygon or brush workflow. Automatic contour derivation may propose
-an edge-following contour from a manually marked region, but the user reviews and commits the resulting
-geometry; it is never silent ground truth.
+## 5. Inspect mistakes and compare runs
 
-## 4. Establish the split
+In **Evaluate**, toggle **Mistakes only** to audit false positives, missed defects, and localization alignment
+per channel before tuning hyperparameters. Then use **Compare** to inspect metrics and latency-vs-accuracy
+trade-offs across runs on the same split.
 
-Adopt an official imported split when one exists — the **Published** preset on the Splits tab. Otherwise
-start from a preset: **Standard · 60/20/20, normals only** for anomaly detection, **1-shot** or **5-shot**
-for few-shot segmentation, **70/30 by class** for segmentation and detection. Each card shows the
-composition its dry run produced; read the class counts before pressing **Create**. **Custom split** holds
-the strategy form for anything else, with the same preview as you change it. A split no experiment ran on
-can be deleted; one that holds runs cannot. Keep all images of a sample together. A normal-only training subset is conventional for
-one-class methods; validation and test need both classes for image ROC-AUC.
+## 6. Test in the Sandbox and deploy
 
-Do not repeatedly redraw the split to improve a number. Create a new named split when the protocol changes.
-
-## 5. Establish the image geometry
-
-Start with the dataset's own **Full frame** profile — identity, created with the dataset, and what a run
-reads unless told otherwise. If the object occupies a small or unstable portion of the frame,
-create a second profile using a deterministic classical localizer or MobileSAM and review its overlays over
-the entire dataset. Measure missed defect pixels, not merely successful crops. Pin a new revision after each
-configuration change.
-
-Compare identity and localized profiles as experiments. Localization is useful only if source-frame pixel
-metrics or stability improve; a smaller crop is not evidence by itself.
-
-## 6. Run a method ladder
-
-Use a ladder that changes one principle at a time:
-
-1. `pixel_reference`—alignment-sensitive statistical floor;
-2. `patchcore_anomalib`—frozen feature memory bank;
-3. `efficientad_custom`—compact student–teacher plus reconstruction;
-4. `dinomaly_custom`—transformer feature reconstruction when quality justifies longer fitting.
-
-Keep split and prepared pixels fixed. Record resource caps before running. Use at least two public-safe
-classes or subsets before promoting a method family; a single easy class can reward the wrong assumption.
-
-## 7. Read failures before tuning
-
-Filter to false positives and false negatives. Check whether failures cluster by channel, acquisition batch,
-position, illumination, defect size, or annotation quality. Use branch diagnostics and raw values under the
-cursor. Then form one hypothesis and encode it as an experiment field or profile revision.
-
-Avoid an untracked preprocessing notebook between data and model. If a transform changes the pixels every
-method should receive, implement it in the shared preparation pipeline. If it is architecture-specific
-normalization, keep it inside the model.
-
-## 8. Compare under one protocol
-
-Use the comparison view only for experiments on the same dataset and split. Differences in preprocessing
-remain allowed but are called out because they make the result partly a test of geometry. Compare
-threshold-independent metrics first, then inspect per-run operating points and disagreement samples.
-
-## 9. Freeze and deploy
-
-Choose a supported exporter, create a verified bundle, and run its fixture through the Rust consumer on the
-target hardware. Reproduce source-to-prepared geometry outside Python, verify the bundle after transfer, and
-measure provider, latency, memory, and parity on that device. A bare ONNX file is not the deployable unit.
-
-## Completion checklist
-
-- Source provenance and licence are recorded.
-- Sample grouping has no cross-split leakage.
-- Masks visibly align in source coordinates.
-- Split and region-profile revisions are pinned.
-- At least one simple and one structurally different method were compared.
-- False positives and false negatives were inspected.
-- Quality claims name dataset, class, split, seed, configuration, and metric protocol.
-- Export verification passes after copying only the bundle and runner to the target.
+Open **Deploy** to run uploaded or catalog frames through a 1-stage model or 2-stage **Detector → crop →
+Anomaly** pipeline. Export a verified **ONNX Bundle v3**, verify it with `anomaly-lab-runner verify`, or
+connect predictions directly to `vision-guidance`.

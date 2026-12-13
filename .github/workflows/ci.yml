@@ -76,42 +76,8 @@ jobs:
       - name: Install with the dl extra
         run: uv sync --directory backend --locked --extra dl
 
-      # A glob rather than a list of filenames: M6 added four more files here, and a list
-      # that has to be edited for each one goes stale silently — a `dl`-gated file nobody
-      # added would skip in the job above and run nowhere at all, which is the exact gap
-      # this job was created to close. Everything else is already covered above.
-      #
-      # The glob is therefore a **naming contract**, not a convenience: a `dl`-gated test
-      # file must be called `test_dl_*.py` or it runs nowhere. That is a real edge —
-      # `test_teacher_distill.py` was written, matched nothing, and would have gone untested
-      # in CI while passing locally, which is the failure this comment describes happening
-      # to the comment.
-      #
-      # The rule used to be spelled `test_efficientad_*.py`, which worked exactly as long as
-      # EfficientAD was the only method behind the extra. M7's `test_patchcore.py` would
-      # have matched nothing — the same failure again, one method later — so the contract
-      # was renamed to say what it means rather than which method happened to need it first.
-      # Still one naming rule and not a second pattern to remember, which was the original
-      # argument and survives the rename.
-      #
-      # `test_efficientad_assets.py` is deliberately **not** renamed: it has no
-      # `importorskip`, it exercises checksum and archive handling in pure Python, and it
-      # runs in the job above. Being torch-free is what disqualifies it, and the rename is
-      # what makes that legible — under the old glob it ran in both jobs for no reason.
-      #
-      # It runs on CPU — the MPS path stays local-only, and no assertion here depends on
-      # the device. This is by far the slowest job, because `test_dl_efficientad_custom.py`
-      # and `test_dl_patchcore.py` train real models: a method that runs without detecting
-      # anything is the failure worth catching, and nothing cheaper catches it. The cost is
-      # dominated by *fitting*, not by the number of assertions, so the way to keep it down
-      # is to share fitted models between tests that only read them — which is what the
-      # `saved`, `trained` and `fitted` module fixtures are for. Adding another test that
-      # fits its own model is a decision about this job's runtime, not a free addition.
-      #
-      # `cd backend` rather than `uv run --directory backend`, because the shell expands
-      # the glob before uv changes directory: from the repository root the pattern matches
-      # nothing, and pytest exits 4 having run no tests. Caught by this job failing on the
-      # commit that introduced it, which is the job working.
+      # Naming contract: any torch/dl-gated test file is named `test_dl_*.py` so it
+      # skips in the torch-free `backend` job and runs on CPU here.
       - name: The dl-gated tests
         run: cd backend && uv run pytest tests/test_dl_*.py
 
@@ -119,11 +85,6 @@ jobs:
     name: Frontend
     runs-on: ubuntu-latest
     steps:
-      # The @vitavision packages (ui, forms, charts, stage2d) are published on npm,
-      # so this is an ordinary single-repo job. The design system used to be a
-      # `file:../../lab-ui` path dependency, which
-      # meant checking out *two* repos as siblings inside $GITHUB_WORKSPACE and
-      # building the package first, because it ships no dist/ in git.
       - uses: actions/checkout@v7
         with:
           path: visual-anomaly-lab
@@ -165,13 +126,11 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version-file: visual-anomaly-lab/frontend/package.json
+          bun-version-file: frontend/package.json
 
       - run: uv sync --directory backend --locked
 
-      # The committed TypeScript client must match the schema the backend actually
-      # serves. Without this, a route change silently desynchronizes the frontend --
-      # exactly the drift ADR-0003 flags as a runtime failure.
+      # Prevent contract drift between FastAPI routes and generated TypeScript types (ADR-0012).
       - name: Regenerate and compare
         run: |
           ./scripts/gen-api-types.sh
@@ -239,37 +198,3 @@ jobs:
 
       - name: Build the book
         run: mdbook build book
-
-  shell:
-    name: Tauri shell
-    runs-on: macos-latest
-    steps:
-      # The nested `path:` is kept because the steps below address paths relative
-      # to it; nothing else needs checking out now that the @vitavision packages
-      # come from npm (see the Frontend job).
-      - uses: actions/checkout@v7
-        with:
-          path: visual-anomaly-lab
-
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: visual-anomaly-lab/frontend/package.json
-
-      # tauri-build reads tauri.conf.json, which points at the built frontend.
-      - name: Build the frontend
-        run: |
-          bun install --frozen-lockfile
-          bunx vite build
-        working-directory: visual-anomaly-lab/frontend
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: visual-anomaly-lab/frontend/src-tauri
-
-      - name: Format
-        run: cargo fmt --check
-        working-directory: visual-anomaly-lab/frontend/src-tauri
-
-      - name: Clippy
-        run: cargo clippy --all-targets -- -D warnings
-        working-directory: visual-anomaly-lab/frontend/src-tauri

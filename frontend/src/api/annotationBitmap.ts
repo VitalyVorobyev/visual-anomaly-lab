@@ -18,7 +18,13 @@
  */
 
 import type { AnnotationPoint, AnnotationShape, BitmapShape, PolygonShape } from "./client";
-import { nextShapeId } from "./annotationState";
+
+function nextShapeId(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  return `shape-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
 
 /** Above this luminance a pixel is part of the mask. The backend's rule is `> 0`; this keeps a
  * little headroom for a resampled or antialiased edge without changing what "filled" means. */

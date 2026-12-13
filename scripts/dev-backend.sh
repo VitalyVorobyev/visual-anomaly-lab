@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Run the backend on its own, with reload, on the documented development port.
-#
-# This is the path the whole project leans on: every feature is exercisable from a
-# plain browser, curl or pytest without the desktop shell in the way (ADR-0003).
+# Run the FastAPI backend on its own, with reload, on the documented development port.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"

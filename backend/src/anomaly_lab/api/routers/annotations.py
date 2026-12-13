@@ -7,9 +7,9 @@ The HTTP edge only: headers in (`If-Match`, `If-None-Match`), headers out (`ETag
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Body, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Body, Header, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -500,3 +500,29 @@ def complete_sample_annotation_draft(
     """
     expected = _require_if_match(if_match)
     return SAMPLE_DRAFTS.complete(_settings(request), sample_id, expected)
+
+
+@router.get(
+    "/api/datasets/{dataset_id}/export-annotations",
+    summary="Export dataset annotations in COCO JSON or YOLO ZIP format",
+    response_class=Response,
+)
+def export_dataset_annotations(
+    request: Request,
+    dataset_id: int,
+    export_format: Annotated[Literal["coco", "yolo"], Query(alias="format")] = "coco",
+) -> Response:
+    settings = _settings(request)
+    if export_format == "yolo":
+        archive, slug = service.export_dataset_yolo(settings, dataset_id)
+        return Response(
+            content=archive,
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{slug}-yolo.zip"'},
+        )
+    coco_doc = service.export_dataset_coco(settings, dataset_id)
+    return Response(
+        content=coco_doc.model_dump_json(indent=2),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="dataset-{dataset_id}-coco.json"'},
+    )

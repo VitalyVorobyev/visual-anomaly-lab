@@ -37,7 +37,10 @@ from anomaly_lab.annotation_bitmap import (
 )
 from anomaly_lab.annotation_interchange import (
     AnnotationInterchangeError,
+    CocoAnnotation,
+    CocoCategory,
     CocoDocument,
+    CocoImage,
     LabelMeDocument,
     imported_document,
     shapes_from_coco,
@@ -51,6 +54,7 @@ from anomaly_lab.annotation_render import (
     rasterize,
     render_truth,
 )
+from anomaly_lab.annotations.class_truth import BoxTruth, load_boxes, resolve_box_truth
 from anomaly_lab.config import Settings
 from anomaly_lab.db.connection import Transaction, connection, transaction
 from anomaly_lab.db.repositories import annotations as annotations_repo
@@ -1047,6 +1051,148 @@ def _resolved_mask(
             "the resolved annotation mask does not match the source image dimensions"
         )
     return mask
+
+
+def _dataset_export_boxes(
+    conn: sqlite3.Connection, dataset_id: int
+) -> tuple[
+    str,
+    list[AnnotationLabel],
+    list[tuple[Image, list[tuple[str, tuple[float, float, float, float]]]]],
+]:
+    dataset = datasets_repo.get_dataset(conn, dataset_id)
+    if dataset is None:
+        raise NotFoundError(f"no dataset with id {dataset_id}")
+    labels = annotations_repo.list_labels(conn, dataset_id)
+    images = images_repo.list_images_for_dataset(conn, dataset_id)
+    image_ids = [image.id for image in images]
+    label_keys = [label.key for label in labels]
+
+    boxes_by_image: dict[int, list[tuple[str, tuple[float, float, float, float]]]] = {}
+    if label_keys and image_ids:
+        truths = resolve_box_truth(conn, dataset_id, image_ids, label_keys)
+        for img_id, truth in truths.items():
+            target_boxes = load_boxes(truth)
+            boxes_by_image[img_id] = [(tb.label_key, tb.box) for tb in target_boxes]
+        # Any image with a completed revision excluded by newer classes still exports its revision.
+        for image in images:
+            if image.id in boxes_by_image:
+                continue
+            rev = annotations_repo.latest_revision(conn, image.id)
+            if rev is None:
+                continue
+            rev_classes = [entry.key for entry in (rev.class_table or [])] or label_keys
+            fallback = resolve_box_truth(conn, dataset_id, [image.id], rev_classes[:1])
+            rev_truth: BoxTruth | None = fallback.get(image.id)
+            if rev_truth is not None:
+                boxes_by_image[image.id] = [(tb.label_key, tb.box) for tb in load_boxes(rev_truth)]
+
+    rows = [(img, boxes_by_image.get(img.id, [])) for img in images]
+    return dataset.name, labels, rows
+
+
+def export_dataset_coco(settings: Settings, dataset_id: int) -> CocoDocument:
+    """Export all completed detection/instance truth in a dataset as one COCO JSON."""
+    with connection(settings.db_path) as conn:
+        dataset_name, labels, rows = _dataset_export_boxes(conn, dataset_id)
+
+    categories = [CocoCategory(id=idx + 1, name=label.key) for idx, label in enumerate(labels)]
+    cat_id_of = {label.key: idx + 1 for idx, label in enumerate(labels)}
+    coco_images: list[CocoImage] = []
+    coco_anns: list[CocoAnnotation] = []
+    ann_id = 1
+    for image, boxes in rows:
+        coco_images.append(
+            CocoImage(
+                id=image.id,
+                width=image.width,
+                height=image.height,
+                file_name=Path(image.path).name,
+            )
+        )
+        for label_key, (x0, y0, x1, y1) in boxes:
+            cat_id = cat_id_of.get(label_key)
+            if cat_id is None:
+                continue
+            w = max(0.0, float(x1 - x0))
+            h = max(0.0, float(y1 - y0))
+            if w <= 0.0 or h <= 0.0:
+                continue
+            coco_anns.append(
+                CocoAnnotation(
+                    id=ann_id,
+                    image_id=image.id,
+                    category_id=cat_id,
+                    segmentation=[
+                        [
+                            float(x0),
+                            float(y0),
+                            float(x1),
+                            float(y0),
+                            float(x1),
+                            float(y1),
+                            float(x0),
+                            float(y1),
+                        ]
+                    ],
+                    area=w * h,
+                    bbox=(float(x0), float(y0), w, h),
+                    iscrowd=0,
+                )
+            )
+            ann_id += 1
+    return CocoDocument(
+        info={"description": f"visual-anomaly-lab COCO export ({dataset_name})"},
+        images=coco_images,
+        annotations=coco_anns,
+        categories=categories,
+    )
+
+
+def export_dataset_yolo(settings: Settings, dataset_id: int) -> tuple[bytes, str]:
+    """Export dataset bounding boxes as a YOLO ZIP (`data.yaml`, `classes.txt`, `labels/*.txt`)."""
+    import io
+    import zipfile
+
+    with connection(settings.db_path) as conn:
+        dataset_name, labels, rows = _dataset_export_boxes(conn, dataset_id)
+
+    idx_of = {label.key: idx for idx, label in enumerate(labels)}
+    buf = io.BytesIO()
+    used_stems: set[str] = set()
+    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "classes.txt", "\n".join(label.key for label in labels) + ("\n" if labels else "")
+        )
+        names_lines = "\n".join(f"  {idx}: {label.key}" for idx, label in enumerate(labels))
+        yaml_text = f"path: .\nnames:\n{names_lines}\n" if names_lines else "path: .\nnames: {}\n"
+        zf.writestr("data.yaml", yaml_text)
+
+        for image, boxes in rows:
+            stem = Path(image.path).stem
+            if stem in used_stems:
+                stem = f"{image.id}_{stem}"
+            used_stems.add(stem)
+            w_img = max(1.0, float(image.width))
+            h_img = max(1.0, float(image.height))
+            lines: list[str] = []
+            for label_key, (x0, y0, x1, y1) in boxes:
+                cid = idx_of.get(label_key)
+                if cid is None:
+                    continue
+                bw = max(0.0, float(x1 - x0)) / w_img
+                bh = max(0.0, float(y1 - y0)) / h_img
+                if bw <= 0.0 or bh <= 0.0:
+                    continue
+                cx = (0.5 * (float(x0) + float(x1))) / w_img
+                cy = (0.5 * (float(y0) + float(y1))) / h_img
+                lines.append(f"{cid} {cx:.6f} {cy:.6f} {bw:.6f} {bh:.6f}")
+            zf.writestr(f"labels/{stem}.txt", ("\n".join(lines) + "\n") if lines else "")
+
+    slug = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in dataset_name).strip(
+        "_"
+    )
+    return buf.getvalue(), (slug or f"dataset-{dataset_id}")
 
 
 # --- Scope ---------------------------------------------------------------------------------

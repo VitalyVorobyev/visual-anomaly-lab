@@ -1,47 +1,25 @@
-import { render } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { CanvasLayout, ReadingLayout } from "./App";
-import { DatasetLayout } from "./routes/dataset/DatasetLayout";
-import { withProviders } from "./test-harness";
+import App from "./App";
 
-function renderLayout(layout: React.ReactNode) {
-  return render(
-    withProviders(
-      <MemoryRouter>
-        <Routes>
-          <Route element={layout}>
-            <Route index element={<div>route content</div>} />
-          </Route>
-        </Routes>
-      </MemoryRouter>,
-    ),
-  );
-}
-
-describe("screen layout scroll ownership", () => {
-  it("gives document-like screens one outer scroll region", () => {
-    const { container } = renderLayout(<ReadingLayout />);
-    const layout = container.querySelector('[data-layout="reading"]');
-
-    expect(layout?.className).toContain("overflow-y-auto");
-    expect(layout?.textContent).toContain("route content");
-  });
-
-  it("keeps a dataset workspace fixed so the tab can own the data scroller", () => {
-    const { container } = renderLayout(<DatasetLayout />);
-    const layout = container.querySelector('[data-layout="dataset"]');
-
-    expect(layout?.className).toContain("overflow-hidden");
-    expect(layout?.className).not.toContain("overflow-y-auto");
-  });
-
-  it("keeps an image canvas fixed too", () => {
-    const { container } = renderLayout(<CanvasLayout />);
-    const layout = container.querySelector('[data-layout="canvas"]');
-
-    expect(layout?.className).toContain("overflow-hidden");
-    expect(layout?.className).not.toContain("overflow-y-auto");
+describe("Smart Vision Lab Studio App", () => {
+  it("renders the workbench shell, header, and all 6 workspace nav items", () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <App />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText("Smart Vision Lab")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Data" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Annotate" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Train" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Evaluate" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Compare" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Deploy" })).toBeTruthy();
   });
 });

@@ -8,13 +8,12 @@ cost. They are not the system's documentation: to learn how the workbench works,
 
 | # | Decision |
 |---|---|
-| [0003](0003-tauri-to-python-boundary-is-a-fastapi-sidecar.md) | The Tauri-to-Python boundary is a FastAPI sidecar |
 | [0004](0004-persistence-with-sqlite-and-filesystem-artifacts.md) | SQLite for metadata, files for artifacts; one schema script until a catalogue is worth keeping |
 | [0005](0005-sample-owns-label-and-split-channel-is-data-not-schema.md) | The sample owns label and split; a channel is data, not schema — superseded by 0041 |
 | [0006](0006-import-via-pluggable-adapters-and-reviewable-manifest.md) | Import goes through pluggable adapters and a reviewable manifest |
 | [0007](0007-common-model-plugin-interface-with-capability-flags.md) | Every method is one plugin behind one interface, with capability flags |
 | [0009](0009-job-execution-subprocess-per-job-single-fifo-queue.md) | Every job is its own subprocess, drawn from one FIFO queue |
-| [0012](0012-frontend-stack-and-generated-api-client.md) | Hash routing, TanStack Query, and an API client generated from OpenAPI |
+| [0012](0012-frontend-stack-and-generated-api-client.md) | `@vitavision/workbench` workspaces, URL-synced Zustand state, TanStack Query, and an OpenAPI-generated client |
 | [0021](0021-design-token-layer-and-primitive-set.md) | Semantic tokens and primitives live once, in the shared `@vitavision/ui` package |
 | [0022](0022-private-source-data-lives-outside-the-working-tree.md) | Private source data lives outside the working tree |
 | [0026](0026-a-resident-inference-worker-beside-the-job-queue.md) | One resident inference worker beside the queue, kept off the device by a lock |

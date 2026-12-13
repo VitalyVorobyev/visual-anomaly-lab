@@ -40,8 +40,10 @@ def test_pixel_reference_exports_an_atomic_verified_bundle(
     assert manifest.source.id == scored["id"]
     assert manifest.source.model_type == "pixel_reference"
     assert manifest.input.tensor.shape == [1, 3, 16, 16]
+    assert manifest.anomaly_map is not None
     assert manifest.anomaly_map.tensor.shape == [1, 1, 16, 16]
     assert manifest.region.runtime_input_is_prepared is True
+    assert manifest.parity is not None
     assert manifest.parity.max_absolute_error <= manifest.parity.absolute_tolerance
     assert manifest.parity.score_absolute_error <= manifest.parity.absolute_tolerance
     assert manifest.operating_point is not None
@@ -79,7 +81,9 @@ def test_manifest_is_plain_json_with_no_python_type_tags(
     )
     payload = json.loads(Path(result["manifest_path"]).read_text(encoding="utf-8"))
 
-    assert payload["format_version"] == 2
+    assert payload["format_version"] == 3
+    assert payload["task"] == "anomaly"
     assert payload["portable_format"] == "onnx"
     assert payload["score"]["kind"] == "percentile_linear"
+    assert payload["provenance"]["license_tier"] == "permissive"
     assert not any(key.startswith("__") for key in payload)

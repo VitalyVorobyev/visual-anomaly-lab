@@ -2,9 +2,10 @@
 
 Guidance for Claude Code working in this repository.
 
-`visual-anomaly-lab` is a local desktop workbench (React + TypeScript + Tauri UI, Python FastAPI sidecar,
-SQLite + filesystem artifacts) for importing image datasets, training anomaly-detection methods, and
-comparing them under one evaluation protocol.
+`visual-anomaly-lab` is a browser-first Smart Vision Lab (React + TypeScript SPA served by FastAPI
+or Vite proxy, Python FastAPI backend, SQLite + filesystem artifacts) for importing image datasets,
+annotating and training **object detection** and **anomaly detection** methods, comparing them under one
+evaluation protocol, and deploying verified bundles and `vision-guidance` bridges.
 
 ## Steering: the goal is universal
 
@@ -41,7 +42,9 @@ comparing them under one evaluation protocol.
   activated venv. Backend lives in `backend/`; `uv.lock` is committed.
 - **Frontend: `bun` only.** `bun install`, `bun run …`, `bunx …`. Never `npm`, `npx`, `yarn`, or `pnpm`.
   Frontend lives in `frontend/`; `bun.lock` is committed.
-- **Tauri shell: `cargo`**, under `frontend/src-tauri/`.
+- **Tauri-free SPA + FastAPI host.** `frontend/dist` is served directly by FastAPI via `--static-dir`
+  (`python -m anomaly_lab.serve`) and proxied in dev via Vite (`/api`, `/ws`). Rust (`cargo`) builds
+  `deployment/runner/` (the ONNX Runtime Bundle v3 consumer).
 - Compute target is **Apple Silicon / MPS** — no CUDA assumptions.
 - All documentation, code comments, and identifiers in **English**.
 
@@ -70,61 +73,46 @@ comparing them under one evaluation protocol.
   record keeps the number it has always had.
 - **Every document says what is true or what was decided, never what happened.** No "used to", no
   milestone tags, no bug stories, no PR narrative — that is what `git log` is for.
-- `book/` — the mdBook **user and extension guide** (`book/src/`, built to the gitignored `site/`).
-  It links to `docs/` by repository URL rather than rendering it; `book/src/generated/` is written
-  by `scripts/build-book.py` and never edited by hand.
+- `book/` — the mdBook **user guide** (`book/src/`, built to `site/`).
+  Generated pages in `book/src/generated/` are written by `scripts/build-book.py` and never edited by hand.
 - When the handbook and a record disagree, the **handbook is right about what the code does** and the
   **record is right about why it was chosen**.
 - **The design tokens live in `@vitavision/ui` (ADR-0021)**, not in this repo: colour, type (IBM
   Plex, from `@vitavision/ui/fonts.css`) and radius are defined once for every lab app and
-  `frontend/src/styles.css` only imports them (plus the one rule that is this app's own — `#root` is a
-  mount point, not a design decision). Components name `ground`, `surface`, `raised`, `overlay`,
-  `line`, `canvas`, `fg`, `fg-muted`, `fg-subtle`, `signal`, `normal`, `defect`, `warn` — **never a
-  raw Tailwind ramp step** like `slate-500` and never a hex literal. A raw colour will compile and
-  look almost right, and quietly ignore the theme. ESLint holds it for all of `src/`
-  (`tokensOnly`, gate G5.1); the two files that carry literal colours on purpose are listed in
-  `frontend/eslint.config.js` with their reasons.
+  `frontend/src/styles.css` only imports them (plus `#root` full-viewport sizing). Components name
+  `ground`, `surface`, `raised`, `overlay`, `line`, `canvas`, `fg`, `fg-muted`, `fg-subtle`, `signal`,
+  `normal`, `defect`, `warn` — **never a raw Tailwind ramp step** like `slate-500` and never a hex literal.
+  `oxlint --max-warnings 0` holds it for all of `src/` (`vitavision/tokens-only`, configured in
+  `frontend/.oxlintrc.json`), and `frontend/src/uiRules.test.ts` keeps the grep ratchet clean (`api/classPalette.ts`
+  and `components/CrashScreen.tsx` carry literal colours by design).
 
 ## Current status and working discipline
 
-- **Everything below closes, and every screen has been reviewed at rest and in its transient
-  states** (pending, error, focus, disabled; `lab-visual-pass --states`). One finding waits on lab-ui's `@vitavision/ui`:
-  `Tabs` explaining a disabled tab on screen (see `docs/roadmap.md`). **The guided run is the front
-  door** (`/datasets/:id/run`, handbook `frontend.md`): five steps with defaults already chosen, so a
-  first run needs nothing prepared or split in advance; Prepare, Splits and the full create form are
-  the expert surface. **N methods can be read against each other**: import a directory tree or a
-  public benchmark, browse and label it, annotate it at pixel level, pin an invertible region profile, split it, train, score, read image- and pixel-level
-  metrics, browse every scored sample and filter to the model's mistakes, ask the method about any
-  image, continue training — then put N runs of one split side by side, find the samples they
-  disagree on, open one of them with every method's map in its own pane, and export a fitted method
-  as a verified ONNX bundle. Eight anomaly methods ship: `pixel_reference` (numpy + Pillow, the floor),
-  `efficientad_custom` (MPS), `patchcore_anomalib` (a coreset memory
-  bank; nothing is trained), `dinomaly_custom`
-  (ours; the same method with the encoder and the decoder depth as fields, reached VisA parity
-  with the anomalib wrapper it was measured against — the wrapper has since retired), `glass_anomalib`
-  (learned anomaly synthesis), `dino_memory` (ours; a frozen DINOv2/DINOv3 patch memory that is a
-  coreset bank, a per-position bank or a per-position Gaussian depending on one `scoring` field —
-  cleared its paired VisA gate, `docs/measurements.md`), `subspace_ad` (a PCA of normal
-  patch appearance over the same frozen encoders; nothing is trained, and **its defaults are the
-  verdict of a sweep that ran outside the application**, ADR-0038, and it cleared the paired VisA
-  gate) and `anomalyvfm_anomalib`
-  (AnomalyVFM, zero-shot: a published checkpoint that reads no normal images, so
-  `requires_training` is false; verified by digest and built offline). The second task, few-shot
-  segmentation (ADR-0040), runs end to end with `color_prototype` (numpy, the floor), `fss_dino`
-  (a reproduction of FSSDINO over a frozen DINO) and `proto_seg` (ours: debiased features, a
-  hybrid prototype bank, optional linear adaptation):
-  a split of references, a target class, masks into `fit` through `TrainContext.targets`, and an
-  evaluator for masks and presence. The third, supervised semantic segmentation (ADR-0039), runs
-  with `color_classifier` (numpy, the floor) and `dino_linear_seg` (a softmax head on the same
-  frozen DINO features, trained at sampled pixels): classes pinned at creation, label maps into
-  `fit` through `TrainContext.label_targets` and out through `InferContext.write_label_map`, and a
-  per-class confusion-matrix evaluator. The fourth, object detection (ADR-0039), runs with
-  `color_detector` (numpy, the floor) and `dino_linear_det` (the same head fitted on painted box
-  interiors, its components boxed): boxes into `fit` through `TrainContext.box_targets` and out
-  through `InferContext.write_instances`, and COCO's AP. A grouped multi-view dataset is now *usable* and not merely
-  representable: a run selects its channels by name, scores are normalized per channel before they are
-  aggregated, one annotation covers every channel of a part, and the editor blends two channels to show
-  the registration the scan measured.
+- **The frontend is a browser-first `@vitavision/workbench` `AppShell` with six focused workspaces**
+  (`Data`, `Annotate`, `Train`, `Evaluate`, `Compare`, `Deploy`) backed by a URL-synced Zustand store
+  (`src/store/useLabStore.ts`). Primary UI tasks focus on **`object_detection`** and **`anomaly`**;
+  segmentation tasks remain registered in the backend behind `ANOMALY_LAB_ENABLE_SEGMENTATION=false`.
+- **Ecosystem integration is first-class**:
+  - **`object_detection` plugins**: pretrained/fine-tuned DL detectors (`rtdetr_v2`, `torchvision_det`),
+    zero-shot text-prompted (`owlv2_zeroshot`), `vision-metrology` classical baselines (`vm_shape_matcher`,
+    `vm_blob_detector`), frozen-DINO / colour baselines (`dino_linear_det`, `color_detector`), and optional
+    AGPL-3.0 opt-in `ultralytics_yolo` (`--extra yolo`). Every method declares `license` and `license_tier`.
+  - **Adapters & export**: `coco_detection`, `yolo_detection` (stdlib YAML), and `vg_survey_scenes` join
+    `channel_folders`, `folder_classes`, `csv_table`; COCO JSON / YOLO ZIP export lives at
+    `/api/datasets/{id}/export-annotations`. Server-side directory browsing uses `GET /api/fs/list`.
+  - **1-/2-stage Sandbox & `vision-guidance` bridge**: `POST /api/sandbox/infer` runs 1-stage or 2-stage
+    (Detector → crop → Anomaly) inference via `ResidentWorker`; `POST /api/images/{id}/auto-label` proposes
+    boxes; `POST /api/experiments/{id}/export-vg-proposals` exports `vg-scene-proposals/1`;
+    `/api/ecosystem/vg/{configure,health,propose}` exposes a live HTTP proposal bridge.
+  - **Unified ONNX Bundle v3 (`deployment/runner/`)**: covers both `anomaly` and `object_detection`
+    (`boxes` output contract), including `dino_memory` `per_image` portable export, verified cross-language
+    with the Rust `ort` runner (`verify` & `infer`).
+- **Anomaly & segmentation plugins**: eight anomaly methods ship (`pixel_reference`, `efficientad_custom`,
+  `patchcore_anomalib`, `dinomaly_custom`, `glass_anomalib`, `dino_memory`, `subspace_ad`,
+  `anomalyvfm_anomalib` — verdicts in `docs/measurements.md`), alongside dormant `few_shot_segmentation`
+  (`color_prototype`, `fss_dino`, `proto_seg`, ADR-0040) and `semantic_segmentation` (`color_classifier`,
+  `dino_linear_seg`, ADR-0039). Grouped multi-view datasets normalize scores per channel before aggregation
+  and support per-sample annotations across channels.
 - **Nothing is compared in score units (ADR-0028).** A score has no meaning outside its own run —
   `pixel_reference` operates around 14 and `efficientad_custom` reports its own
   quantile-normalized scale, unrelated to it, on the same data.
@@ -139,41 +127,29 @@ comparing them under one evaluation protocol.
   full VisA class and its coreset selection is quadratic in that pool, so `plan_bank` resolves both
   caps and prints the footprint before the pass begins. Anything with that shape gets the same
   treatment.
-- **A seed has to reach every random stream, and libraries hide some.** anomalib's coreset draws
-  through scikit-learn's numpy RNG, which `torch.manual_seed` does not touch, so its bank is not
-  reproducible; M6 found the same shape in torch's global stream for weight init. When adding a
+- **A seed has to reach every random stream, and libraries hide some.** Coreset selection in external
+  libraries can draw through numpy's global RNG, which `torch.manual_seed` does not touch. When adding a
   method, assert reproducibility in *both* directions — same seed identical, different seed different.
 - **Controls come from the `@vitavision/*` packages** of the lab-ui repository — the shared design
   system for every lab app, not a helper extracted from this one; see each package's README for the
-  consumer wiring. `@vitavision/ui` holds the primitives, the tokens and the theme;
-  `@vitavision/forms` the `SchemaForm`; `@vitavision/charts` the chart set and the series palette;
-  `@vitavision/stage2d` `ImageStage`, `MeasureOverlay` and the value planes. None of them imports a
-  router: a navigation that looks like a button is `<ButtonLink asChild><Link to=…>…</Link>
-  </ButtonLink>` — never a `<Button>` inside a `<Link>` — and `PageHeader`'s `back` or a
-  `ReadoutStrip` item's `link` is the router's own `<Link>`. There is an `Input`,
-  `NumberInput`, `Textarea`, `Select`, `SegmentedControl`, `Switch`, `Checkbox`, `Slider`, `Table`,
-  `Dialog`, `ConfirmDialog`, `Tooltip`, `InfoHint`, `Disclosure`, `Field`, `Badge`, `CountRun`,
-  `Empty`, `ErrorBox`, `Callout`, `Skeleton`, `ToggleChip`, `PageHeader`, `Panel`, `Section`,
-  `ReadoutStrip`, `Tabs`, `SchemaForm`, the chart set and `ImageStage`. Reach for one before writing
-  a bare `<select>`, `<input type="range">`, `<input type="checkbox">` or `<table>` — those are what
-  the pass removed. A raw `<details>` in particular renders **with no caret**, because the base layer
-  drops the UA marker; use `Disclosure`. **A primitive that needs improving is improved upstream in
-  lab-ui**, never patched locally or wrapped in a local variant — a local copy is how the apps stop
-  agreeing with each other.
-- **A window shortcut goes through `useHotkeys`, never a bare `keydown` listener.** One guard —
-  text entry, lists, navigation keys on a slider or tab strip, an open dialog, held modifiers — for
-  every screen. Three screens each wrote their own and each missed a different case (⌘D relabelled
-  a part; `C` completed a document behind a dialog). `frontend/src/hooks/useHotkeys.test.ts` pins it.
-- **One page-level scroller per screen, and the layout owns it.** Three route layouts —
-  `ReadingLayout`, `DatasetLayout`, `CanvasLayout` — are marked with `data-layout`, `data-band` and
-  `data-scroll` so the contract is assertable, and `frontend/src/routes/dataset/tabScroll.test.tsx`
-  asserts it. A nested `max-h-* overflow-y-auto` inside a page that already scrolls is the bug this
-  replaced. The one exception is a **peer column** — a rail beside the content, scrolling on its own.
-- **A control never nests inside a link.** Card actions and grid selection boxes are
-  absolutely-positioned siblings of their `<Link>`, not children. This is correctness, not styling: a
-  control inside an anchor has to cancel the click to stop the navigation, and cancelling a
-  checkbox's click makes the browser restore its previous state *after* React has written the new
-  one, so the tick lands one render late.
+  consumer wiring. `@vitavision/workbench` provides `AppShell`, `NavRail`, `SplitPane`,
+  `SequenceNavigator`, `FileDrop`, `StatusBar`, `Toaster`, `@vitavision/ui` holds primitives, tokens and
+  theme; `@vitavision/forms` `SchemaForm`; `@vitavision/charts` the chart set and series palette;
+  `@vitavision/stage2d` `ImageStage`, `ImageLayer`, `HeatmapLayer`, `AreaSet`, `ShapeEditor`, `DraftShape`,
+  `StageSurface`, and value planes. Use ui primitives (`Input`, `NumberInput`, `Textarea`, `Select`,
+  `SegmentedControl`, `Switch`, `Checkbox`, `Slider`, `Table`, `Dialog`, `ConfirmDialog`, `Tooltip`,
+  `InfoHint`, `Disclosure`, `Field`, `Badge`, `CountRun`, `Empty`, `ErrorBox`, `Callout`, `Skeleton`,
+  `ToggleChip`, `ReadoutStrip`, `Tabs`) before writing raw HTML elements. A raw `<details>` renders with no
+  caret; use `Disclosure`. **A primitive that needs improving is improved upstream in lab-ui**, never
+  patched locally.
+- **A window shortcut goes through `useHotkeys`, never a bare `keydown` listener.** `frontend/src/hooks/useHotkeys.test.ts`
+  pins the guard against text entry, lists, slider/tab navigation, open dialogs, and held modifiers.
+- **Use `src/api/notify.ts` (`notifySuccess`, `notifyError`, `notifyInfo`)** around `@vitavision/ui`'s
+  `toast({ tone, title })`.
+- **Keep effects free of synchronous `setState`**. `oxlint` (`@vitavision/config-oxlint`) enforces React
+  Compiler rules (`react/set-state-in-effect`, `react/refs`, `react/no-unstable-nested-components`) and
+  TypeScript strictness with `--max-warnings 0`; derive UI defaults during render and hoist table columns
+  to module scope.
 - **A method or adapter option needs no frontend work, and that now holds for every pydantic shape.**
   `enum` is read before `type` and `$ref` is resolved through `$defs`, so `Literal` and `StrEnum`
   both become pickers and numeric bounds reach the control. If a new option still needs a change in
@@ -193,15 +169,11 @@ comparing them under one evaluation protocol.
   roadmap says what stands today and what is still missing; the backlog says what to do about it.
 - **A new job kind costs one entry** in `jobs/handlers.py` and one handler function. The queue, the
   JSON-lines protocol, cancellation, log tee-ing and WebSocket fan-out are kind-agnostic; if a new kind
-  needs a change in any of them, that is a finding about the boundary. `train` and `infer` cost exactly
-  that in M3.
+  needs a change in any of them, that is a finding about the boundary.
 - **A worker's result travels as one JSON line, and a handler tested in-process never proves it.**
-  `split_output` flushes an unterminated fragment so no library can wedge the queue, which for years
-  quietly cut any event past 16 KiB in half: a 24-entry `region_prepare` preview finished `succeeded`
-  carrying `result = {}` and the screen reading it drew nothing beside a green badge. Candidate events now
-  get `MAX_EVENT_BYTES`. The discipline that remains: a result whose size grows with the dataset is a
-  finding about the result, and a handler exercised only by calling it directly says nothing about whether
-  its answer reaches the parent.
+  `split_output` flushes an unterminated fragment so no library can wedge the queue, and candidate events
+  use `MAX_EVENT_BYTES` to avoid mid-line truncation. Keep job results compact (never scaling with dataset
+  size) and verify real subprocess IPC round-trips.
 - **A new method costs one entry** in `models/registry.py` and one module implementing `AnomalyModel`
   (ADR-0007). It must not need a route, a schema, or a line of TypeScript — the method picker and every
   configuration form are generated from the plugin's own JSON Schema. Keep heavy imports *inside* the
@@ -249,5 +221,5 @@ comparing them under one evaluation protocol.
 - **The UI rules a grep can hold are a ratchet**, `frontend/src/uiRules.test.ts`: raw tables, hex
   colours, ramp steps, bare controls, bare `keydown` listeners, a `<Button>` inside a `<Link>`. Its
   `KNOWN` list is today's debt; lowering a count is part of the fix, and raising one is never it.
-- Prefer the smallest change that satisfies the milestone's exit criteria. Small, understandable
+- Prefer the smallest change that satisfies the task criteria. Small, understandable
   architecture beats premature generality.
