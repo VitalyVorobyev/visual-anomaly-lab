@@ -364,6 +364,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/datasets/{dataset_id}/export-annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export dataset annotations in COCO JSON or YOLO ZIP format */
+        get: operations["export_dataset_annotations_api_datasets__dataset_id__export_annotations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/images/{image_id}/auto-label": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose bounding boxes from a trained detector or OWLv2 without saving the draft */
+        post: operations["auto_label_image_api_images__image_id__auto_label_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/compare": {
         parameters: {
             query?: never;
@@ -567,6 +601,74 @@ export interface paths {
          *     of the same tree (handbook import.md).
          */
         patch: operations["update_label_api_datasets__dataset_id__samples__sample_id__patch"];
+        trace?: never;
+    };
+    "/api/experiments/{experiment_id}/export-vg-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export scored detections as a frozen `vg-scene-proposals/1` JSON file */
+        post: operations["export_vg_proposals_api_experiments__experiment_id__export_vg_proposals_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ecosystem/vg/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect live `vision-guidance` bridge readiness */
+        get: operations["vg_health_api_ecosystem_vg_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ecosystem/vg/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bind which experiment (or zero-shot OWLv2) serves live `vision-guidance` calls */
+        post: operations["vg_configure_api_ecosystem_vg_config_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ecosystem/vg/propose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Live `vision-guidance` PriorProposal endpoint backed by Lab models */
+        post: operations["vg_propose_api_ecosystem_vg_propose_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/experiments/model-types": {
@@ -1305,6 +1407,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/fs/list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Browse local directories for zero-copy dataset import
+         * @description List subdirectories of `path` without reading file contents.
+         */
+        get: operations["list_directory_api_fs_list_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -2017,6 +2139,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sandbox/infer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run live inference on a base64 or catalog image (1-stage or Detector->Anomaly) */
+        post: operations["sandbox_infer_api_sandbox_infer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/segment-assist": {
         parameters: {
             query?: never;
@@ -2618,6 +2757,59 @@ export interface components {
              */
             kind: "positive" | "negative";
         };
+        /** AutoLabelProposal */
+        AutoLabelProposal: {
+            /** Label Key */
+            label_key: string;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /** Confidence */
+            confidence: number;
+        };
+        /** AutoLabelRequest */
+        AutoLabelRequest: {
+            /**
+             * Mode
+             * @default experiment
+             * @enum {string}
+             */
+            mode: "experiment" | "owlv2";
+            /**
+             * Experiment Id
+             * @description Trained detection experiment used when `mode == 'experiment'`.
+             */
+            experiment_id?: number | null;
+            /**
+             * Prompts
+             * @description Optional class names or text prompts for zero-shot OWLv2.
+             */
+            prompts?: string[] | null;
+            /**
+             * Confidence Threshold
+             * @default 0.25
+             */
+            confidence_threshold: number;
+        };
+        /** AutoLabelResponse */
+        AutoLabelResponse: {
+            /** Image Id */
+            image_id: number;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "experiment" | "owlv2";
+            /** Proposals */
+            proposals: components["schemas"]["AutoLabelProposal"][];
+            /** Wall Ms */
+            wall_ms: number;
+        };
         /**
          * Availability
          * @description Whether this method can run here, and if not, what is missing.
@@ -3124,6 +3316,12 @@ export interface components {
              * @default 0
              */
             masks: number;
+            /**
+             * Boxes
+             * @description Bounding boxes materialised into initial completed annotations.
+             * @default 0
+             */
+            boxes: number;
             /**
              * Missing Paths
              * @description Recorded images this manifest no longer mentions. Reported, not deleted.
@@ -4484,6 +4682,40 @@ export interface components {
             /** Agree */
             agree: boolean;
         };
+        /** FsEntry */
+        FsEntry: {
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+            /** Has Subdirs */
+            has_subdirs: boolean;
+            /**
+             * Image Count
+             * @description Direct image file count in this directory (capped at scan limit).
+             */
+            image_count: number;
+        };
+        /** FsListResponse */
+        FsListResponse: {
+            /** Current */
+            current: string;
+            /** Parent */
+            parent: string | null;
+            /** Roots */
+            roots: components["schemas"]["FsRoot"][];
+            /** Entries */
+            entries: components["schemas"]["FsEntry"][];
+            /** Direct Image Count */
+            direct_image_count: number;
+        };
+        /** FsRoot */
+        FsRoot: {
+            /** Label */
+            label: string;
+            /** Path */
+            path: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -4509,6 +4741,24 @@ export interface components {
              * Format: date-time
              */
             started_at: string;
+            /**
+             * Enabled Tasks
+             * @description Tasks surfaced by default in the Studio UI.
+             */
+            enabled_tasks?: string[];
+            /**
+             * Extras
+             * @description Optional dependency groups available in this environment.
+             */
+            extras?: {
+                [key: string]: boolean;
+            };
+            /**
+             * Preferred Device
+             * @default cpu
+             * @enum {string}
+             */
+            preferred_device: "mps" | "cpu";
             /** @description The resident compute worker, when one is live. */
             resident?: components["schemas"]["ResidentHealth"] | null;
         };
@@ -4851,6 +5101,12 @@ export interface components {
             label: components["schemas"]["Label"];
         };
         /**
+         * LicenseTier
+         * @description Licence classification surfaced in pickers, bundles, and ecosystem exports.
+         * @enum {string}
+         */
+        LicenseTier: "permissive" | "copyleft" | "gated";
+        /**
          * Manifest
          * @description A complete import proposal. Nothing has been written when this is produced.
          */
@@ -4928,6 +5184,22 @@ export interface components {
             /** Scanned At */
             scanned_at: string;
         };
+        /**
+         * ManifestBox
+         * @description One bounding box attached to an imported image, in source-image pixel coordinates.
+         */
+        ManifestBox: {
+            /** Label Key */
+            label_key: string;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+        };
         /** ManifestImage */
         "ManifestImage-Input": {
             /** Path */
@@ -4949,6 +5221,11 @@ export interface components {
              * @description Pixel-level ground truth for this image, referenced in place like the image. `null` for the datasets that have none, which is most of them.
              */
             mask_path?: string | null;
+            /**
+             * Boxes
+             * @description Optional object-detection bounding boxes imported alongside the image and materialised into an initial annotation revision at commit.
+             */
+            boxes?: components["schemas"]["ManifestBox"][];
         };
         /** ManifestImage */
         "ManifestImage-Output": {
@@ -4971,6 +5248,11 @@ export interface components {
              * @description Pixel-level ground truth for this image, referenced in place like the image. `null` for the datasets that have none, which is most of them.
              */
             mask_path: string | null;
+            /**
+             * Boxes
+             * @description Optional object-detection bounding boxes imported alongside the image and materialised into an initial annotation revision at commit.
+             */
+            boxes: components["schemas"]["ManifestBox"][];
         };
         /** ManifestSample */
         "ManifestSample-Input": {
@@ -5310,6 +5592,13 @@ export interface components {
             capabilities: components["schemas"]["Capabilities"];
             availability: components["schemas"]["Availability"];
             status: components["schemas"]["MethodStatus"];
+            /**
+             * License
+             * @default MIT OR Apache-2.0
+             */
+            license: string;
+            /** @default permissive */
+            license_tier: components["schemas"]["LicenseTier"];
             /**
              * Recommended For
              * @description The tasks this method is the default for: what a new experiment picks first.
@@ -6151,6 +6440,110 @@ export interface components {
              */
             localized: boolean | null;
         };
+        /** SandboxInferRequest */
+        SandboxInferRequest: {
+            /** Experiment Id */
+            experiment_id: number;
+            /** Stage2 Experiment Id */
+            stage2_experiment_id?: number | null;
+            /** Image Id */
+            image_id?: number | null;
+            /**
+             * Image Base64
+             * @description Base64-encoded PNG/JPEG/BMP bytes (`data:...;base64,` prefix stripped).
+             */
+            image_base64?: string | null;
+            /** Confidence Threshold */
+            confidence_threshold?: number | null;
+            /** Anomaly Threshold */
+            anomaly_threshold?: number | null;
+            /**
+             * Crop Padding
+             * @default 0.05
+             */
+            crop_padding: number;
+            /**
+             * Max Stage2 Crops
+             * @default 16
+             */
+            max_stage2_crops: number;
+        };
+        /** SandboxInferResponse */
+        SandboxInferResponse: {
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /** Wall Ms */
+            wall_ms: number;
+            stage1: components["schemas"]["SandboxStage1Result"];
+            /** Stage2 */
+            stage2: components["schemas"]["SandboxStage2CropResult"][];
+        };
+        /** SandboxInstance */
+        SandboxInstance: {
+            /** Label Key */
+            label_key: string;
+            /** Box */
+            box: number[];
+            /** Confidence */
+            confidence: number;
+        };
+        /** SandboxStage1Result */
+        SandboxStage1Result: {
+            /** Experiment Id */
+            experiment_id: number;
+            /** Task */
+            task: string;
+            /** Model Type */
+            model_type: string;
+            /** License */
+            license: string;
+            /** License Tier */
+            license_tier: string;
+            /** Score */
+            score: number;
+            /** Inference Ms */
+            inference_ms: number;
+            /** Instances */
+            instances: components["schemas"]["SandboxInstance"][];
+            /** Heatmap Png B64 */
+            heatmap_png_b64: string | null;
+            /** Map Min */
+            map_min: number | null;
+            /** Map Max */
+            map_max: number | null;
+            /**
+             * Warm
+             * @default false
+             */
+            warm: boolean;
+        };
+        /** SandboxStage2CropResult */
+        SandboxStage2CropResult: {
+            /** Index */
+            index: number;
+            /** Label Key */
+            label_key: string;
+            /** Detector Confidence */
+            detector_confidence: number;
+            /** Box */
+            box: number[];
+            /** Crop Box */
+            crop_box: number[];
+            /** Anomaly Score */
+            anomaly_score: number;
+            /** Verdict */
+            verdict: string | null;
+            /** Heatmap Png B64 */
+            heatmap_png_b64: string | null;
+            /** Map Min */
+            map_min: number | null;
+            /** Map Max */
+            map_max: number | null;
+            /** Inference Ms */
+            inference_ms: number;
+        };
         /** ScanRequest */
         ScanRequest: {
             /** Root Path */
@@ -6821,6 +7214,123 @@ export interface components {
         VerifyRequest: {
             /** Dataset Id */
             dataset_id: number;
+        };
+        /** VgConfigRequest */
+        VgConfigRequest: {
+            /**
+             * Mode
+             * @default experiment
+             * @enum {string}
+             */
+            mode: "experiment" | "owlv2";
+            /** Experiment Id */
+            experiment_id?: number | null;
+            /**
+             * Confidence Threshold
+             * @default 0.25
+             */
+            confidence_threshold: number;
+        };
+        /** VgExportRequest */
+        VgExportRequest: {
+            /**
+             * Output Path
+             * @description Optional destination path; omit to write inside app-owned exports.
+             */
+            output_path?: string | null;
+            /**
+             * Confidence Threshold
+             * @description Minimum confidence cutoff applied to exported boxes.
+             */
+            confidence_threshold?: number | null;
+            /**
+             * Fidelity
+             * @description Fidelity tag written into `vg-scene-proposals/1` metadata.
+             * @default synthetic_image
+             */
+            fidelity: string;
+        };
+        /** VgExportResponse */
+        VgExportResponse: {
+            /** Format Schema */
+            format_schema: string;
+            /** Path */
+            path: string;
+            /** Scene Count */
+            scene_count: number;
+            /** Proposal Count */
+            proposal_count: number;
+            /** Payload */
+            payload: {
+                [key: string]: unknown;
+            };
+        };
+        /** VgHealthResponse */
+        VgHealthResponse: {
+            /** Ok */
+            ok: boolean;
+            /** Provider */
+            provider: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "experiment" | "owlv2";
+            /** Active Experiment Id */
+            active_experiment_id: number | null;
+            /** Model Type */
+            model_type: string | null;
+            /** License */
+            license: string | null;
+        };
+        /** VgPriorProposal */
+        VgPriorProposal: {
+            /** Provider */
+            provider: string;
+            /** Model Version */
+            model_version: string;
+            /** License */
+            license: string;
+            /** Wall Ms */
+            wall_ms: number;
+            /** Confidence */
+            confidence: number;
+            /** Boundary Px */
+            boundary_px: number[][];
+            /**
+             * Closed
+             * @default true
+             */
+            closed: boolean;
+        };
+        /** VgProposeRequest */
+        VgProposeRequest: {
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /** Image U8 B64 */
+            image_u8_b64: string;
+            prompt?: components["schemas"]["VgTaskPrompt"];
+            /** Backend */
+            backend?: string | null;
+            /** Device */
+            device?: string | null;
+        };
+        /** VgTaskPrompt */
+        VgTaskPrompt: {
+            /**
+             * Label
+             * @default primary_workpiece
+             */
+            label: string;
+            /** Reference Hint Px */
+            reference_hint_px?: number[] | null;
+            /**
+             * Target Closed
+             * @default true
+             */
+            target_closed: boolean;
         };
         /**
          * WarningCode
@@ -7711,6 +8221,72 @@ export interface operations {
             };
         };
     };
+    export_dataset_annotations_api_datasets__dataset_id__export_annotations_get: {
+        parameters: {
+            query?: {
+                format?: "coco" | "yolo";
+            };
+            header?: never;
+            path: {
+                dataset_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    auto_label_image_api_images__image_id__auto_label_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                image_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutoLabelRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoLabelResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     compare_experiments_api_compare_get: {
         parameters: {
             query: {
@@ -8099,6 +8675,127 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SampleSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_vg_proposals_api_experiments__experiment_id__export_vg_proposals_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                experiment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["VgExportRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VgExportResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vg_health_api_ecosystem_vg_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VgHealthResponse"];
+                };
+            };
+        };
+    };
+    vg_configure_api_ecosystem_vg_config_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VgConfigRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VgHealthResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vg_propose_api_ecosystem_vg_propose_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VgProposeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VgPriorProposal"];
                 };
             };
             /** @description Validation Error */
@@ -9227,6 +9924,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExploreShape"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_directory_api_fs_list_get: {
+        parameters: {
+            query?: {
+                /** @description Directory path to list; defaults to home. */
+                path?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FsListResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10465,6 +11194,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sandbox_infer_api_sandbox_infer_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SandboxInferRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxInferResponse"];
+                };
             };
             /** @description Validation Error */
             422: {

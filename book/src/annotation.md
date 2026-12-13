@@ -1,58 +1,41 @@
 # Annotation
 
-Annotations are versioned source-frame truth. The editor is optimized around the image: controls and local
-navigation live around a full-height canvas rather than pushing it below a long form.
+Annotations are versioned source-frame truth. In the **Annotate** workspace, controls and sample navigation
+frame a full-height canvas so drawing and reviewing bounding boxes stays fast.
 
-## Editor controls
+## Bounding-box editing
 
-- Draw polygon vertices around a defect and close the contour.
-- Drag a box (`R`) from corner to corner around an object; under Select, drag a corner to resize it.
-- Pick the class for new regions with `2`–`9`, in the order the class picker lists them.
-- Paint or erase a region for irregular defects.
-- Select, move, insert, or remove contour vertices before committing.
-- Undo and redo edits within the draft.
-- Move the view by dragging with either mouse button; there is no separate pan tool.
-- Choose **1:1** for one image pixel per display pixel or **Fit** for the largest contained view.
-- Double-click the canvas to fit; double-click again to restore the previous scale and center.
-- Step through the current filtered sample set without returning to the gallery.
+- Switch between **Select (`V`)** and **Draw Box (`B`)** tools in the toolbar.
+- In **Draw Box**, drag across the image to draw a box for the active class; under **Select**, click any
+  box to move or resize its corners directly on the canvas (`ShapeEditor`).
+- Pick or create classes in the left rail (each class keeps a distinct colour).
+- Drag with mouse/trackpad to pan and zoom inside the canvas (`1:1` and `Fit` controls stay in the toolbar).
+- Step smoothly across samples and switch multi-channel views from the left sample strip.
+- For grouped multi-view datasets, switch between per-image and sample-wide annotation scope as configured
+  for the dataset.
 
-The editor distinguishes viewport operations from geometry operations. Zooming and panning never alter the
-annotation. Pointer coordinates are transformed back through the viewport into source-image coordinates
-before editing.
+## One-click Auto-Label proposals
 
-## Automatic contour derivation
+Use the **Auto-Label** section in the **Annotate** toolbar to speed up labelling:
 
-A roughly painted region can seed contour derivation. The backend derives candidate connected boundaries
-from the marked region and returns editable geometry. This is an acceleration tool, not an automatic label:
-the proposal remains a draft until reviewed and committed. Small islands and holes should be visible and
-configurable rather than silently discarded.
+- **`owlv2` mode**: enter comma-separated text prompts (for example `"defect, scratch, connector"`) to get
+  zero-shot bounding-box proposals from OWLv2.
+- **`experiment` mode**: select any already-trained object detector in the workspace to propose boxes on
+  the current frame.
 
-## Suggestions from Explore
+Proposals appear as highlighted overlays until you click **Accept N Proposals** to copy them into the active
+draft for editing, or discard them.
 
-The sample viewer's Explore section can send a mask to the editor: a thresholded similarity, one k-means
-cluster of a frozen encoder's patches, a MobileSAM candidate, or one SAM 3 instance found by a phrase. It opens under **Contour assist** as a
-suggestion, like MobileSAM's own; **Accept mask** or **Editable contour** adds it in the class selected in
-the editor, and **Discard suggestion** drops it. Nothing reaches the draft until it is accepted.
+## Saving, completing, and exporting
 
-## Revision model
+- **Save Draft (`Ctrl/Cmd+S`)** stores your work in progress without finalizing a revision.
+- **Complete (`C`)** freezes the draft as an immutable completed revision used by training splits and COCO/YOLO
+  exports.
+- Export completed annotations across the dataset at any time using the **COCO JSON** or **YOLO ZIP** buttons
+  in the toolbar.
 
-An edit begins from one immutable annotation revision or an empty draft. Saving creates a new revision with
-provenance; it does not mutate the previous one. The active revision may change without changing historical
-experiments. Masks imported from a source dataset retain their source provenance and can be opened as the
-base for a corrected revision.
+## Quality checks before training
 
-Annotations belong to individual images, while the defect label belongs to the sample. Multi-channel samples
-may therefore be defective with geometry on one or several views. The UI must not invent identical masks for
-other channels.
-
-## Quality checks
-
-Before using masks for pixel metrics:
-
-1. inspect contours at 1:1 on several small and large defects;
-2. check source-image borders and non-square images;
-3. verify holes and disconnected regions;
-4. compare mask area and bounding box against the visible defect;
-5. reopen the committed revision to prove serialization round-trips.
-
-The detailed storage and conflict rules are in the [annotation handbook](https://github.com/VitalyVorobyev/visual-anomaly-lab/blob/main/docs/architecture/annotations.md).
+1. Verify boxes tightly enclose the target object or defect at zoomed views.
+2. Confirm multi-channel views keep the intended label scope.
+3. Export a quick COCO JSON sample if interoperating with external tools.

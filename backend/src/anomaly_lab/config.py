@@ -5,7 +5,7 @@ location. Every other module receives paths from a `Settings` instance — no mo
 a path from `__file__` or the current working directory (see `docs/architecture/repository.md`).
 
 All settings are read from the environment with the `ANOMALY_LAB_` prefix, so the same
-package runs identically under `uv run`, under pytest, and as a Tauri sidecar.
+package runs identically under `uv run`, under pytest, and as the standalone web server.
 """
 
 from __future__ import annotations
@@ -20,10 +20,18 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
+def default_static_dir() -> Path | None:
+    """Return the built web studio directory when running from a source checkout."""
+    candidate = _REPO_ROOT / "frontend" / "dist"
+    if (candidate / "index.html").is_file():
+        return candidate
+    return None
+
+
 def _default_data_dir() -> Path:
     """Repo-local `data/` (ADR-0004).
 
-    Only evaluated when `ANOMALY_LAB_DATA_DIR` is unset. A packaged build (M7) does not
+    Only evaluated when `ANOMALY_LAB_DATA_DIR` is unset. A packaged build does not
     live in a source checkout, so it must set that variable explicitly rather than rely
     on this default — hence the marker check instead of a silent wrong answer.
     """
@@ -47,6 +55,12 @@ class Settings(BaseSettings):
     reference_datasets_dir: Path = _REPO_ROOT / "datasets"
     """Optional local public benchmark packs. Their files remain read-only."""
 
+    static_dir: Path | None = Field(default=None)
+    """Optional built SPA directory served directly by FastAPI (when set)."""
+
+    enable_segmentation: bool = False
+    """Expose few-shot and semantic segmentation tasks in UI discovery (dormant by default)."""
+
     host: str = "127.0.0.1"
     """Loopback only (§11). Never bind 0.0.0.0 — there is no authentication."""
 
@@ -54,15 +68,20 @@ class Settings(BaseSettings):
     """0 asks the OS for an ephemeral port; the chosen port is announced on stdout."""
 
     parent_pid: int | None = None
-    """When set, the sidecar self-terminates once this process is no longer its parent."""
+    """When set, the server self-terminates once this process is no longer its parent."""
 
     dev_cors: bool = True
-    """Permit browser and Tauri WebView origins. Development affordance only."""
+    """Permit local browser dev-server origins. Development affordance only."""
 
     @field_validator("data_dir", "reference_datasets_dir")
     @classmethod
     def _absolute_data_dir(cls, value: Path) -> Path:
         return value.expanduser().resolve()
+
+    @field_validator("static_dir")
+    @classmethod
+    def _absolute_static_dir(cls, value: Path | None) -> Path | None:
+        return None if value is None else value.expanduser().resolve()
 
     @property
     def db_path(self) -> Path:

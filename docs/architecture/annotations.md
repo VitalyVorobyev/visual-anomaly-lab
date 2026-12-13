@@ -13,15 +13,12 @@ converts luminance to alpha only when painting, so one contract serves both an e
 opaque stored mask.
 
 Regions are painted in their label's colour; cuts (`operation: "subtract"`) in one fixed colour with a
-dashed outline. The scene resolves its colours from the design tokens at runtime — Konva cannot take a
-class name, so `scenePalette.ts` reads `styles.css` and repaints on a theme change (ADR-0021). Mask
-weight is a persisted per-reader preference; the label colour is dataset taxonomy.
+dashed outline. The `@vitavision/stage2d` canvas resolves its colours from the class palette and design
+tokens at runtime (ADR-0021). Mask weight is a persisted user preference; the label colour is dataset taxonomy.
 
-The Annotate tab's **Classes** section (`routes/dataset/ClassManager.tsx`) adds a class — its key
-derived once from the name, unique within the dataset, never changed — and renames, recolours and
-reorders one through `PUT .../annotation-labels/{key}`. There is no delete: regions may still name the
-class. The seeded `defect` class is magenta (`#c026d3`): legible over metal, plastic and dark field, not
-read as an error state, and distinct from the teal `signal` selection outline.
+The **Annotate** workspace manages classes (`useCreateAnnotationLabel`), assigning a unique key per class
+(never deleted once created, as revisions may reference it). The seeded `defect` class is magenta
+(`#c026d3`), distinct from the teal `signal` selection outline.
 
 **A class's truth includes its absence** (ADR-0040). `annotations_repo.presence_by_class` answers, per
 sample, whether a class is present, absent or unlabelled:
@@ -279,9 +276,11 @@ The dataset-local queue filters by label and to samples still missing ground tru
 with whether every, some or none of the sample's images resolve to truth — by the same SQL predicate the
 filter uses. Under sample scope a part is one card. Keyboard traversal prefetches adjacent queue pages.
 
-The editor is a full-height controlled Konva scene: polygon/vertex, box and brush/eraser editing,
-add/subtract, undo/redo, `ETag`-guarded save and completion. Dirty drafts autosave after a short idle; a `412` keeps the
-local edit visible and offers an explicit reload of the server draft rather than choosing a winner.
+The **Annotate** workspace renders an `@vitavision/stage2d` canvas (`StageCanvas` + `StageSurface` +
+`DraftShape` + `ShapeEditor`) supporting bounding-box creation/resizing, Auto-Label proposals (`POST
+/api/images/{id}/auto-label`), `ETag`-guarded draft saving (`If-Match`), and immutable revision completion. A
+`412` conflict keeps the local draft visible so the operator can resolve explicitly rather than silently
+overwriting newer server state.
 
 **Navigation and view.** Left-drag pans while Select is active; right-drag pans from every tool. Fit and
 source-pixel 1:1 are explicit views; a Select-mode double-click toggles Fit and the previous view. Zoom

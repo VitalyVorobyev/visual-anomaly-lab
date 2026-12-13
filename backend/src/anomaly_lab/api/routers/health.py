@@ -1,11 +1,14 @@
 """Health endpoint.
 
-The Tauri shell polls this until the sidecar is ready, and the UI renders it as the
-proof that the whole chain — window, HTTP, sidecar, SQLite — is live.
+The web studio polls this to show server liveness, enabled task capabilities,
+optional backend extras, and any live resident compute worker.
 """
 
 from __future__ import annotations
 
+import importlib.util
+import platform
+import sys
 from dataclasses import asdict
 from datetime import datetime
 from typing import Literal
@@ -19,6 +22,21 @@ from anomaly_lab.db.migrate import current_schema_version
 from anomaly_lab.jobs.resident import ResidentWorker
 
 router = APIRouter(prefix="/api", tags=["health"])
+
+
+def _probe_extras() -> dict[str, bool]:
+    """Check optional backend dependency groups without importing heavy modules."""
+    return {
+        "dl": importlib.util.find_spec("torch") is not None,
+        "metrology": importlib.util.find_spec("vision_metrology") is not None,
+        "yolo": importlib.util.find_spec("ultralytics") is not None,
+    }
+
+
+def _preferred_device(extras: dict[str, bool]) -> Literal["mps", "cpu"]:
+    if extras.get("dl") and sys.platform == "darwin" and platform.machine() == "arm64":
+        return "mps"
+    return "cpu"
 
 
 class ResidentHealth(BaseModel):
@@ -45,6 +63,15 @@ class HealthResponse(BaseModel):
     db_path: str
     data_dir: str
     started_at: datetime
+    enabled_tasks: list[str] = Field(
+        default_factory=lambda: ["object_detection", "anomaly"],
+        description="Tasks surfaced by default in the Studio UI.",
+    )
+    extras: dict[str, bool] = Field(
+        default_factory=dict,
+        description="Optional dependency groups available in this environment.",
+    )
+    preferred_device: Literal["mps", "cpu"] = "cpu"
     resident: ResidentHealth | None = Field(
         default=None, description="The resident compute worker, when one is live."
     )
@@ -67,6 +94,10 @@ def read_health(request: Request) -> HealthResponse:
     # a model load is not a health check.
     resident: ResidentWorker | None = getattr(request.app.state, "resident", None)
     snapshot = resident.snapshot() if resident is not None else None
+    extras = _probe_extras()
+    enabled_tasks = ["object_detection", "anomaly"]
+    if settings.enable_segmentation:
+        enabled_tasks.extend(["few_shot_segmentation", "semantic_segmentation"])
 
     return HealthResponse(
         status="ok",
@@ -75,5 +106,8 @@ def read_health(request: Request) -> HealthResponse:
         db_path=str(settings.db_path),
         data_dir=str(settings.data_dir),
         started_at=request.app.state.started_at,
+        enabled_tasks=enabled_tasks,
+        extras=extras,
+        preferred_device=_preferred_device(extras),
         resident=ResidentHealth(**asdict(snapshot)) if snapshot is not None else None,
     )

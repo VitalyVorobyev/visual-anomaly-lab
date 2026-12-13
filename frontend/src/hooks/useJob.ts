@@ -209,9 +209,11 @@ export function useJob(jobId: number | undefined, options: UseJobOptions = {}): 
 
   // Read inside the effect without making the effect depend on every refetch.
   const tailRef = useRef<string[]>([]);
-  tailRef.current = snapshot.data?.log_tail ?? [];
   const metricsRef = useRef<JobMetrics | undefined>(undefined);
-  metricsRef.current = storedMetrics.data;
+  useEffect(() => {
+    tailRef.current = snapshot.data?.log_tail ?? [];
+    metricsRef.current = storedMetrics.data;
+  }, [snapshot.data?.log_tail, storedMetrics.data]);
 
   useEffect(() => {
     // **Snapshot, then subscribe** (§6), in that order. Waiting for the snapshot is what

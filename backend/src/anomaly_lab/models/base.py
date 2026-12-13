@@ -61,6 +61,14 @@ class PortableFormat(StrEnum):
     ONNX = "onnx"
 
 
+class LicenseTier(StrEnum):
+    """Licence classification surfaced in pickers, bundles, and ecosystem exports."""
+
+    PERMISSIVE = "permissive"
+    COPYLEFT = "copyleft"
+    GATED = "gated"
+
+
 class MethodStatus(StrEnum):
     """Where a method stands by this workbench's own evidence (`docs/measurements.md`).
 
@@ -390,6 +398,9 @@ class InferContext(ModelContext):
     box_projector: Callable[[int, Box], Box | None] | None = None
     """The same projection for a box: clipped to the crop, `None` when nothing of it is left."""
 
+    classes: tuple[str, ...] = ()
+    """For detection/segmentation: pinned class keys of the run (readable by zero-shot methods)."""
+
     _map_extremes: list[tuple[float, float]] = field(default_factory=list)
 
     _map_peaks: dict[int, tuple[int, int]] = field(default_factory=dict)
@@ -611,6 +622,12 @@ class AnomalyModel(ABC):
     summary: ClassVar[str] = ""
     """One sentence explaining what the method does, shown under the name."""
 
+    license: ClassVar[str] = "MIT OR Apache-2.0"
+    """SPDX or upstream licence identifier for this plugin and its default weights."""
+
+    license_tier: ClassVar[LicenseTier] = LicenseTier.PERMISSIVE
+    """Whether the plugin's weights/code are permissive, copyleft, or gated."""
+
     def __init__(self, config: BaseModel) -> None:
         self._base_config = config
 
@@ -764,6 +781,8 @@ class ModelDescription(BaseModel):
     capabilities: Capabilities
     availability: Availability
     status: MethodStatus
+    license: str = "MIT OR Apache-2.0"
+    license_tier: LicenseTier = LicenseTier.PERMISSIVE
     recommended_for: list[Task] = Field(
         default_factory=list,
         description="The tasks this method is the default for: what a new experiment picks first.",

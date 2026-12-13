@@ -1,149 +1,119 @@
-# Visual Anomaly Lab
+# Visual Anomaly Lab — Smart Vision Lab
 
-**A local desktop workbench for visual anomaly detection.** Bring an image dataset, annotate defects,
-prepare object regions, train several methods, inspect their mistakes, compare them under one protocol, and
-export a proven model to ONNX for a Rust consumer.
+**A browser-first workbench for Object Detection and Anomaly Detection.** Import image datasets, annotate
+bounding boxes with zero-shot or trained auto-labeling, train deep-learning and classical baselines side by
+side, test 1- and 2-stage pipelines live, export verified ONNX Bundle v3 packages, and connect directly to
+`vision-guidance` and `vision-metrology`.
 
-Everything runs on your machine. There are no accounts, cloud services, or telemetry. Source images are
-indexed where they already live and are never copied into the application workspace.
+Everything runs locally on your machine. There are no accounts, cloud services, or telemetry. Source images
+remain in place and are never copied into the application database.
 
-![Scored samples filtered to the model's mistakes](book/src/images/gallery.jpg)
+![Scored samples filtered to mistakes](book/src/images/gallery.jpg)
 
-## Five-minute start
+## Quick start
 
-You need [uv](https://docs.astral.sh/uv/), [Bun](https://bun.sh/), Rust, and—on macOS—Xcode command-line
-tools.
+Install [uv](https://docs.astral.sh/uv/), [Bun](https://bun.sh/), and [Rust](https://rustup.rs/) (for the
+ONNX runtime runner), then launch the web app:
 
 ```bash
 git clone https://github.com/VitalyVorobyev/visual-anomaly-lab.git
 cd visual-anomaly-lab
 uv sync --directory backend --extra dl
-(cd frontend && bun install)
-./scripts/dev-app.sh
+bun install --cwd frontend
+./scripts/run-lab.sh
 ```
 
-Omit `--extra dl` for a smaller install with the statistical baseline and every non-deep workflow.
+Open <http://127.0.0.1:8000>. Interactive API documentation is available at <http://127.0.0.1:8000/docs>.
 
-In the app:
+Optional extras:
 
-1. Open **Datasets** and register a local VisA pack, or import your own image tree.
-2. Review labels and masks; annotate missing defects when needed.
-3. Adopt the provider's split or create a seeded sample-level split.
-4. Start a `pixel_reference` experiment, train it, then score the test subset.
-5. Open **Samples**, filter to **Mistakes**, and inspect what the model actually found.
-6. Add PatchCore or another method and compare runs from the same dataset workspace.
+- Omit `--extra dl` for a lightweight torch-free installation (`pixel_reference`, `vm_*`, annotation,
+  evaluation, comparison, and the web UI all work).
+- Install `--extra metrology` (or `vision-metrology`) for classical geometric and blob detectors
+  (`vm_shape_matcher`, `vm_blob_detector`).
+- Add `--extra yolo` if you explicitly choose to enable AGPL-3.0 `ultralytics_yolo` support.
 
-The complete walkthrough is in the **[Visual Anomaly Lab book](book/src/introduction.md)**, beginning with
-[Quick start](book/src/quick-start.md) and [A new dataset, end to end](book/src/new-dataset.md).
+## Six workspaces
 
-## What the workbench gives you
-
-- **Dataset-centered workflow.** Browse images, annotations, splits, region profiles, experiments, and
-  experiment history from one dataset workspace. Filter history by method, status, split, or search text.
-- **Truth that fits the task.** A sample's normal/defect label is anomaly truth; classes live in
-  annotations. A dataset of classes — FSS-1000's few-shot panel, PKU-Market-PCB's boxes — is one dataset,
-  counted, filtered and trained by class, and never dressed up as an anomaly dataset.
-- **Source-frame annotation editor.** Polygon and region editing, undo/redo, automatic contour proposals,
-  1:1 and fit views, double-click fit/restore, and direct drag-to-pan without a separate pan mode.
-- **Object-region experiments.** Identity, classical localization, and MobileSAM-backed region profiles are
-  versioned and pinned to experiments so preprocessing remains reproducible.
-- **Several method families.** A transparent statistical floor, EfficientAD implementations, a bounded
-  PatchCore memory bank, transformer reconstruction with Dinomaly, experimental learned synthesis, and a
-  frozen DINO patch memory whose scoring rule — global, per position, or per-position Gaussian — is a field.
-- **Evidence, not only scores.** Image and pixel metrics, source-frame maps, threshold exploration,
-  false-positive/false-negative galleries, intermediate diagnostics, resource plans, and full job logs.
-- **Honest comparison.** Runs share dataset and split; threshold-independent metrics compare directly, while
-  each run resolves its own operating point because raw score units are not interchangeable.
-- **Verified deployment.** Supported fitted methods export as checksummed ONNX bundles with deterministic
-  parity fixtures and an independent Rust/ONNX Runtime reference consumer.
+1. **Data** — Browse local folders (`/api/fs/list`) or register public benchmarks; import folder trees,
+   `csv_table`, `coco_detection`, `yolo_detection`, or `vg_survey_scenes` (`vg-survey-scenes/1`); inspect
+   grouped multi-view captures, bounding boxes, and masks; triage normal/defect labels (`n` / `d` / `u`).
+2. **Annotate** — Draw and edit source-frame boxes with `@vitavision/stage2d`; generate one-click
+   proposals with Auto-Label (zero-shot `owlv2_zeroshot` prompts or any scored detector); export COCO JSON or
+   YOLO ZIP archives.
+3. **Train** — Configure `object_detection` or `anomaly` runs on 1-click presets (`normal_only_train`,
+   `class_stratified`) or custom splits; monitor live logs and training metric curves.
+4. **Evaluate** — Inspect `mAP@50:95` / `mAP@50` / F1 / Recall for detection or Sample AUROC / Pixel AUROC /
+   PRO / Score Histograms for anomaly; filter to mistakes and inspect overlays frame by frame.
+5. **Compare** — Benchmark multiple runs of the same split and task side by side, inspect latency vs.
+   accuracy trade-offs, and compare synchronized image views on disagreement samples.
+6. **Deploy** — Test uploaded or catalog frames live in a 1-stage or 2-stage (**Detector → crop →
+   Anomaly**) sandbox, export verified Unified ONNX Bundle v3 packages for the Rust `ort` runner, export
+   `vg-scene-proposals/1` files, or bind a live HTTP proposal endpoint for `vision-guidance`.
 
 ![One sample with prediction and ground truth](book/src/images/sample.jpg)
 
 ## Included methods
 
-| Family | Methods | Current role |
-|---|---|---|
-| Statistical reference | `pixel_reference` | Fast CPU floor; ONNX export |
-| Student–teacher + reconstruction | `efficientad_custom` | Compact deep reference; exports to ONNX |
-| Feature memory bank | `patchcore_anomalib` | Short bounded fit; bank and paper score export to ONNX |
-| Transformer reconstruction | `dinomaly_custom` | Ours; a choice of frozen encoder and a configurable decoder depth. Reached VisA parity with the anomalib wrapper it was measured against, which has since retired; does not export yet |
-| Learned anomaly synthesis | `glass_anomalib` | Experimental; public gate did not promote it; ONNX export |
-| Frozen-backbone patch memory | `dino_memory` | Ours; a DINOv2/DINOv3 patch memory scored globally, per position, or as a per-position Gaussian. Nothing is trained; no public gate run yet |
+| Task | Family | Methods | License tier |
+| --- | --- | --- | --- |
+| **Object detection** | Transformer detector | `rtdetr_v2` | Apache-2.0 |
+| | Feature-pyramid detectors | `torchvision_det` (Faster R-CNN / FCOS / RetinaNet / SSDlite) | BSD-3-Clause |
+| | Zero-shot prompt detector | `owlv2_zeroshot` | Apache-2.0 |
+| | Classical metrology | `vm_shape_matcher`, `vm_blob_detector` (`vision-metrology`) | MIT |
+| | Frozen-DINO / colour baselines | `dino_linear_det`, `color_detector` | Apache-2.0 |
+| | Optional YOLO | `ultralytics_yolo` (`--extra yolo`) | AGPL-3.0 opt-in |
+| **Anomaly detection** | Statistical floor | `pixel_reference` | MIT |
+| | Student–teacher distillation | `efficientad_custom` | MIT |
+| | Coreset memory bank | `patchcore_anomalib` | Apache-2.0 |
+| | Transformer reconstruction | `dinomaly_custom` | MIT / Apache-2.0 |
+| | Frozen DINO patch memory / PCA | `dino_memory`, `subspace_ad` | Apache-2.0 |
+| | Learned anomaly synthesis | `glass_anomalib` | Apache-2.0 |
+| | Zero-shot foundation model | `anomalyvfm_anomalib` | Apache-2.0 |
 
-See the generated [method catalogue](book/src/generated/methods.md),
-[selection guide](book/src/model-selection.md), and checked
-[public benchmark report](book/src/generated/benchmarks.md) for capabilities, limitations, plots, and the
-evidence behind those roles.
+See the [Method Catalogue](book/src/generated/methods.md) and [Choosing a Method](book/src/model-selection.md)
+for configuration guidance and export capabilities.
 
-## Public reference data
+## Portable deployment & ecosystem
 
-Datasets are not bundled. Place downloads under the gitignored top-level `datasets/` directory and the app
-offers a one-click registration when it recognizes a complete pack. Registration reads files in place.
+- **Verified ONNX Bundle v3**: Both anomaly runs (`dinomaly_custom`, `efficientad_custom`, `patchcore_anomalib`,
+  `glass_anomalib`, `dino_memory` `per_image`, `pixel_reference`) and detection runs (`rtdetr_v2`,
+  `torchvision_det`, `ultralytics_yolo`) export static batch-one ONNX models paired with checksummed
+  fixtures and parity tolerances verified by the Rust runner (`deployment/runner/`):
 
-- [VisA](https://github.com/amazon-science/spot-diff)—12 industrial object classes with official one-class
-  splits and pixel masks, CC BY 4.0.
-- [GKN Blade Surface Defect Dataset](https://doi.org/10.17632/3bh998k78g.1)—good, nick, and scratch images,
-  CC BY 4.0.
-- [MVTec-AD](https://www.mvtec.com/company/research/datasets/mvtec-ad)—15 object and texture classes with
-  pixel masks, CC BY-NC-SA 4.0, so **non-commercial use only**. MVTec distributes it behind a form; the
-  mirror this repository's fetch script uses is
-  [`TheoM55/mvtec_anomaly_detection`](https://huggingface.co/datasets/TheoM55/mvtec_anomaly_detection).
-- [FSS-1000](https://github.com/HKUSTCV/FSS-1000)—1 000 object classes of ten images, each with a
-  foreground mask (Li et al., CVPR 2020), registered as one dataset of a twenty-class few-shot panel whose
-  masks are class annotations. The upstream
-  repository publishes no licence and asks that users cite the paper; unzip its download so the classes
-  sit under `datasets/FSS-1000/fewshot_data/`.
-- [PKU-Market-PCB](https://robotics.pkusz.edu.cn/resources/datasetENG/)—693 printed-circuit-board images
-  with six kinds of synthesised defect, every defect a Pascal VOC box of its kind (Huang and Wei,
-  [arXiv:1901.08204](https://arxiv.org/abs/1901.08204)), registered as one detection dataset. The Open Lab
-  on Human Robot Interaction at Peking University publishes it for detection, classification and
-  registration research with no licence; cite the paper. Unzip `PCB_DATASET.zip` so that
-  `datasets/PKU-PCB/PCB_DATASET/images/` and `…/Annotations/` exist.
+  ```bash
+  cargo build --release --manifest-path deployment/runner/Cargo.toml
+  deployment/runner/target/release/anomaly-lab-runner verify /path/to/exports/onnx-...
+  ```
 
-Use the imported split to compare with a provider protocol. Any other tree can use the configurable CSV,
-folder-class, or multi-channel adapters.
+- **`vision-guidance` bridge**: Export offline proposals (`POST /api/experiments/{id}/export-vg-proposals`)
+  or bind a detector / zero-shot OWLv2 model to the live HTTP bridge (`POST /api/ecosystem/vg/propose`).
+- **COCO & YOLO interchange**: Import and export detection datasets directly as COCO JSON or YOLO archives.
 
-## Browser mode
+## Public reference datasets
 
-The desktop shell is thin. For browser-based development or use:
+Place datasets under the top-level `datasets/` directory to enable 1-click registration from the Data
+workspace:
 
-```bash
-./scripts/dev-backend.sh
-./scripts/dev-frontend.sh
-```
+- [VisA](https://github.com/amazon-science/spot-diff) — 12 industrial object classes with official splits
+  and pixel masks (CC BY 4.0).
+- [GKN Blade Surface Defect Dataset](https://doi.org/10.17632/3bh998k78g.1) — blade surface images (CC BY 4.0).
+- [MVTec-AD](https://www.mvtec.com/company/research/datasets/mvtec-ad) — 15 classes (CC BY-NC-SA 4.0,
+  non-commercial use only).
+- [FSS-1000](https://github.com/HKUSTCV/FSS-1000) — object segmentation panel (`datasets/FSS-1000/fewshot_data/`).
+- [PKU-Market-PCB](https://robotics.pkusz.edu.cn/resources/datasetENG/) — PCB defect detection boxes
+  (`datasets/PKU-PCB/PCB_DATASET/`).
 
-Open <http://localhost:5173>. Interactive API documentation is at <http://127.0.0.1:8000/docs>.
+## User guide
 
-## Documentation
+Read the complete walkthrough in the **[Smart Vision Lab User Guide](book/src/introduction.md)**, starting
+with [Quick start](book/src/quick-start.md) and [A new dataset, end to end](book/src/new-dataset.md), or
+build it locally with `mdbook build book`.
 
-- **[The book](book/src/introduction.md):** user workflows, full pipelines, method choice, benchmarks,
-  ONNX/Rust deployment, and extension guides.
-- **[Architecture handbook](docs/architecture/README.md):** the canonical description of current internals.
-- **[Development](book/src/development.md):** contributor setup, checks, safety, and evidence workflows.
-- **[Roadmap](docs/roadmap.md):** shipped milestones and remaining exit criteria.
+## Scope & credits
 
-Build the local HTML book with `mdbook build book` and open `site/index.html`.
-
-## Scope
-
-Visual Anomaly Lab is a research workbench, not a production-line reject controller. It assumes one trusted
-local user and trusted model code. Production integration begins from a verified export and must separately
-validate source-image preparation, target execution provider, latency, memory, and hardware parity.
-
-## Credits
-
-Reference datasets remain under their authors' licences. Screenshots in this README use VisA imagery
-(CC BY 4.0). Model implementations build on the cited papers and, where named, Intel's
-[anomalib](https://github.com/open-edge-platform/anomalib).
-
-`dino_memory` can optionally use Meta's DINOv3 encoder weights, which are distributed under the
-[DINOv3 licence](https://huggingface.co/facebook/dinov3-vits16-pretrain-lvd1689m): the download is gated,
-access must be requested from Meta for your own Hugging Face account, and nothing is fetched unless you
-select one of those two backbones. The method's default is an ungated Apache-2.0 DINOv2 encoder that
-needs no account at all.
-
-Explore's Text mode uses Meta's [SAM 3](https://github.com/facebookresearch/sam3) through Hugging Face
-`transformers`. Its weights are distributed under the
-[SAM License](https://huggingface.co/facebook/sam3): the download is gated, access must be requested for
-your own Hugging Face account, and the checkpoint is fetched — at a pinned revision, verified file by file
-— only when you accept that licence in the application.
+Visual Anomaly Lab is an experimentation and validation workbench rather than an automated reject controller;
+production deployment should start from a verified ONNX Bundle v3 package and validate target execution
+providers and source geometry end to end. Model implementations build on the linked papers and upstream
+open-source libraries under their respective licences; optional DINOv3 weights require approving the
+model card terms on Hugging Face.

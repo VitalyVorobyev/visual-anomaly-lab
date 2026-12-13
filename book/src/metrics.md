@@ -1,56 +1,32 @@
 # Interpreting metrics
 
-Metrics answer different questions. A single headline number is not a substitute for reading their
-assumptions.
+Metrics answer different questions depending on the task. Always inspect sample-level failures alongside
+aggregate numbers.
 
-## ROC-AUC
+## Object detection metrics
 
-ROC-AUC depends only on ranking and is insensitive to class prevalence. It can look excellent when defects
-are rare even if the useful high-specificity operating region is weak. Report the subset and sample count,
-and inspect ROC curves near the false-positive rate the application can tolerate.
+- **`mAP@50:95` (`ap`)**: mean Average Precision across IoU thresholds `0.50` to `0.95` (headline metric for
+  box placement accuracy).
+- **`mAP@50` (`ap50`)**: mean Average Precision at IoU ≥ `0.50` (object presence with looser localization).
+- **`F1 @ cut` and `Recall`**: evaluated at the F1-optimal confidence cut (IoU ≥ `0.50`) resolved per
+  subset.
 
-## PR-AUC
+## Anomaly ranking metrics
 
-Precision-recall changes with defect prevalence and therefore better reflects rare-positive retrieval. It
-cannot be compared across datasets with different prevalence without saying so. Use it with expected
-production prevalence or an explicitly fixed benchmark protocol.
+- **Image/Sample ROC-AUC**: probability that a randomly chosen defect ranks above a normal part (insensitive
+  to prevalence).
+- **Image/Sample PR-AUC**: precision–recall area; more informative when defects are rare.
+- **Pixel ROC-AUC**: pixel-level ranking over source-frame ground-truth masks.
+- **AU-PRO**: per-region overlap integrated under bounded false-positive rates, giving small connected
+  defects equal weight.
 
-## Pixel ROC-AUC
+## Threshold-dependent verdicts
 
-Pixel ROC-AUC treats pixels as ranking units. Large normal backgrounds can dominate; a method may score well
-while producing imprecise boundaries. It is meaningful only after source-frame inverse projection and mask
-alignment have been verified.
+Precision, recall, F1, and hit/miss/FP outcomes depend on a concrete operating threshold. **Evaluate** prints
+both the selection rule and resolved cut value, ensuring test metrics are interpreted transparently.
 
-## AU-PRO
+## Seeds and resource footprint
 
-Per-region overlap gives each connected defect region a voice and integrates overlap under a bounded false
-positive rate. It is often the more useful localization metric for industrial defects of different sizes.
-It still depends on annotation conventions for holes, disconnected regions, and very small defects.
-
-## Threshold metrics
-
-Precision, recall, F1, specificity, and confusion matrices describe one operating point. Always report:
-
-- the rule that selected the threshold;
-- the subset on which it was selected;
-- the resolved numeric value for that run;
-- whether evaluation reused the selection subset.
-
-Choosing a threshold on test labels and reporting it as deployment performance is optimistic. The workbench
-makes threshold provenance visible but cannot turn an invalid protocol into a valid one.
-
-## Uncertainty and seeds
-
-One run measures one seed and one split. For stochastic training, report median and full range at small `n`
-rather than mean ± standard deviation that implies more certainty than exists. Predeclare a promotion floor
-or comparison rule before reading candidate results. A small delta inside seed spread is a hypothesis, not a
-win.
-
-## Resource evidence
-
-Quality is not the only outcome. Record prepared size, batch, device/provider, train and inference time,
-peak resident and accelerator memory, checkpoint and artifact sizes, asset identity, and version pins. A
-method that swaps or cannot deploy is not a useful reference on that machine.
-
-The generated [Public benchmarks](generated/benchmarks.md) page distinguishes protocol-quality results from
-exploratory measurements and links each row to its full evidence log.
+A single run reflects one seed and one split. When evaluating stochastic deep training runs, compare median
+inference latency alongside accuracy and verify on at least one holdout subset before exporting for
+deployment. See [Public benchmarks](generated/benchmarks.md) for reference protocol measurements.

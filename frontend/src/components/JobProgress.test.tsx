@@ -8,12 +8,20 @@
  * scroller.
  */
 
+import type { ReactElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { JobDetail } from "../api/client";
 import { JobProgress } from "./JobProgress";
-import { withProviders } from "../test-harness";
+
+function withProviders(ui: ReactElement) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return <QueryClientProvider client={client}>{ui}</QueryClientProvider>;
+}
 
 const job = {
   id: 1,

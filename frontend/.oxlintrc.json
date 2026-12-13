@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "extends": ["./node_modules/@vitavision/config-oxlint/oxlintrc.json"],
+  "options": { "reportUnusedDisableDirectives": "error" },
+  "ignorePatterns": ["dist/**", "e2e/.state/**", "test-results/**", "playwright-report/**", "src/api/generated.ts"],
+  "overrides": [
+    {
+      "files": ["src/**/*.{ts,tsx}"],
+      "rules": { "vitavision/tokens-only": "error" }
+    },
+    {
+      "files": ["src/api/classPalette.ts", "src/components/CrashScreen.tsx"],
+      "rules": { "vitavision/tokens-only": "off" }
+    }
+  ]
+}

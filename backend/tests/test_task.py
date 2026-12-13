@@ -22,7 +22,16 @@ from .conftest import Fixture, create_experiment
 
 FEW_SHOT_METHODS = {"color_prototype", "fss_dino", "proto_seg"}
 SEGMENTATION_METHODS = {"color_classifier", "dino_linear_seg"}
-DETECTION_METHODS = {"color_detector", "dino_linear_det"}
+DETECTION_METHODS = {
+    "color_detector",
+    "dino_linear_det",
+    "rtdetr_v2",
+    "torchvision_det",
+    "owlv2_zeroshot",
+    "vm_shape_matcher",
+    "vm_blob_detector",
+    "ultralytics_yolo",
+}
 
 
 def test_every_method_written_before_tasks_is_an_anomaly_method() -> None:

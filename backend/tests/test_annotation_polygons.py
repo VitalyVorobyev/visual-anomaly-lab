@@ -1,8 +1,8 @@
 """A polygon owns the pixels whose centres it contains, by the even-odd rule.
 
 The rule is a box's (`BoxShape.owned_pixels`), so a box and the polygon of its four corners
-own the same pixels, and it is the editor's pixel readout (`pixelReadout.insidePolygon`),
-which reads the same fixture file as this module. Every fixture is a synthetic document.
+own the same pixels (`tests/fixtures/polygonCentres.fixture.json`). Every fixture is a synthetic
+document.
 """
 
 from __future__ import annotations
@@ -27,10 +27,7 @@ from anomaly_lab.domain.annotations import AnnotationDocument, BoxShape, Polygon
 from anomaly_lab.domain.entities import ClassPresence
 from anomaly_lab.media.decode import sha256_of
 
-FIXTURE = (
-    Path(__file__).resolve().parents[2]
-    / "frontend/src/components/annotation/polygonCentres.fixture.json"
-)
+FIXTURE = Path(__file__).resolve().parent / "fixtures/polygonCentres.fixture.json"
 
 
 def _owned(points: list[tuple[float, float]], size: tuple[int, int]) -> np.ndarray:

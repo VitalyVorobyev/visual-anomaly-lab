@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Regenerate frontend/src/api/generated.ts from the backend's OpenAPI schema.
 #
-# ADR-0003 accepts "contract drift is a runtime failure" as a cost of the sidecar
-# boundary. Generating the TypeScript types from the live schema removes it: the
+# Prevent contract drift between FastAPI routes and TypeScript API calls by
+# generating the TypeScript types directly from the live OpenAPI schema: the
 # frontend cannot reference a route or field the backend does not serve.
 #
 # Two things are deliberately isolated here:
 #
-#   * The backend. A throwaway sidecar is started on an ephemeral port against a
+#   * The backend. A throwaway FastAPI instance is started on an ephemeral port against a
 #     temporary data directory, so this script needs nothing running and never
 #     touches the real database.
 #

@@ -153,6 +153,7 @@ def run_infer_job(ctx: JobContext) -> dict[str, Any]:
         box_projector=lambda image_id, box: loaded.region_build.transform_for(image_id).project_box(
             box
         ),
+        classes=tuple(experiment.classes),
     )
 
     started = time.perf_counter()

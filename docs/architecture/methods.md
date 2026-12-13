@@ -120,10 +120,15 @@ Both follow the verdicts in [measurements](../measurements.md) and change with t
 | `anomaly` | `dino_memory` | `efficientad_custom`, `patchcore_anomalib`, `dinomaly_custom`, `subspace_ad`, `anomalyvfm_anomalib` | `glass_anomalib` | `pixel_reference` |
 | `few_shot_segmentation` | `proto_seg` | — | `fss_dino` | `color_prototype` |
 | `semantic_segmentation` | `dino_linear_seg` | — | — | `color_classifier` |
-| `object_detection` | — | — | `dino_linear_det` | `color_detector` |
+| `object_detection` | — | — | `rtdetr_v2`, `torchvision_det`, `owlv2_zeroshot`, `vm_shape_matcher`, `vm_blob_detector`, `ultralytics_yolo`, `dino_linear_det` | `color_detector` |
 
-A recommended method is always `supported`. No detection method is recommended: none has cleared its
-gate, so the form starts from the first method in its order ([frontend](frontend.md)).
+A recommended method is always `supported`. Object detection exposes pretrained/zero-shot DL detectors
+(`rtdetr_v2`, `torchvision_det`, `owlv2_zeroshot`), `vision-metrology` classical baselines
+(`vm_shape_matcher`, `vm_blob_detector`), the optional `ultralytics_yolo` wrapper (`--extra yolo`),
+`dino_linear_det`, and the numpy `color_detector` floor; segmentation tasks remain registered in the backend
+and are enabled in the UI when `ANOMALY_LAB_ENABLE_SEGMENTATION=true` (`false` by default). Each
+`ModelDescription` carries `license` and `license_tier` (`permissive` or `copyleft`) so the method picker
+displays licence provenance beside capability badges.
 
 ### Schema-driven configuration
 
@@ -421,7 +426,7 @@ on a small defect class the scaled map clears 0.5 on too few of the images that 
 | `patchcore_anomalib` | coreset memory bank | fit | no | no | yes | mps |
 | `dinomaly_custom` | feature reconstruction | yes | yes | no | yes | mps |
 | `glass_anomalib` | learned anomaly synthesis | yes | yes | no | yes | mps |
-| `dino_memory` | frozen DINO patch memory | fit | no | yes | no | mps |
+| `dino_memory` | frozen DINO patch memory | fit | no | yes | yes (`per_image`) | mps |
 | `subspace_ad` | PCA residual over frozen DINO | fit | no | yes | no (failed its gate) | mps |
 | `anomalyvfm_anomalib` | zero-shot adapted RADIO | no | no | no | no | mps |
 | `color_prototype` | few-shot: fg/bg colour Gaussians | fit | no | no | no | cpu |
@@ -431,10 +436,18 @@ on a small defect class the scaled map clears 0.5 on too few of the images that 
 | `dino_linear_seg` | segmentation: softmax head on frozen DINO | yes | no | no | no | mps |
 | `color_detector` | detection: colour components, boxed | fit | no | no | no | cpu |
 | `dino_linear_det` | detection: DINO linear head, components boxed | yes | no | no | no | mps |
+| `rtdetr_v2` | detection: RT-DETRv2 transformer detector (Apache-2.0) | yes | yes | no | yes | mps |
+| `torchvision_det` | detection: Faster/FCOS/RetinaNet ResNet50-FPN (BSD-3-Clause) | yes | yes | no | yes | mps |
+| `owlv2_zeroshot` | detection: zero-shot OWLv2 text-prompted (Apache-2.0) | no | no | no | no | mps |
+| `vm_shape_matcher` | detection: `vision-metrology` edge template matcher (MIT) | fit | no | no | no | cpu |
+| `vm_blob_detector` | detection: `vision-metrology` adaptive blob detector (MIT) | fit | no | no | no | cpu |
+| `ultralytics_yolo` | detection: YOLO (`--extra yolo`, AGPL-3.0 opt-in) | yes | yes | no | yes | mps |
 
 `color_prototype`, `fss_dino` and `proto_seg` declare `few_shot_segmentation` alone, `color_classifier`
-and `dino_linear_seg` declare `semantic_segmentation` alone, `color_detector` and `dino_linear_det`
-declare `object_detection` alone, and every other method declares `anomaly`. Gate verdicts for each are in [measurements](../measurements.md).
+and `dino_linear_seg` declare `semantic_segmentation` alone, `color_detector`, `dino_linear_det`,
+`rtdetr_v2`, `torchvision_det`, `owlv2_zeroshot`, `vm_shape_matcher`, `vm_blob_detector` and
+`ultralytics_yolo` declare `object_detection` alone, and every other method declares `anomaly`. Gate verdicts
+for each are in [measurements](../measurements.md).
 
 ### `pixel_reference`
 

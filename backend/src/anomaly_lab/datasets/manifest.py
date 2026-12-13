@@ -101,6 +101,18 @@ class ChannelMapping(BaseModel):
     """`exact`, `prefix`, `alias`, or `token` — how confident this row is."""
 
 
+class ManifestBox(BaseModel):
+    """One bounding box attached to an imported image, in source-image pixel coordinates."""
+
+    model_config = API_MODEL_CONFIG
+
+    label_key: str
+    x: float
+    y: float
+    width: float
+    height: float
+
+
 class ManifestImage(BaseModel):
     model_config = API_MODEL_CONFIG
 
@@ -116,6 +128,13 @@ class ManifestImage(BaseModel):
         description=(
             "Pixel-level ground truth for this image, referenced in place like the image. "
             "`null` for the datasets that have none, which is most of them."
+        ),
+    )
+    boxes: list[ManifestBox] = Field(
+        default_factory=list,
+        description=(
+            "Optional object-detection bounding boxes imported alongside the image and "
+            "materialised into an initial annotation revision at commit."
         ),
     )
 

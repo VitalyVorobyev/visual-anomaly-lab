@@ -185,6 +185,27 @@ export type PruneScope = Schemas["PruneScope"];
 export type Curve = Schemas["Curve"];
 export type CurveSet = Schemas["CurveSet"];
 
+export type LicenseTier = Schemas["LicenseTier"];
+export type FsRoot = Schemas["FsRoot"];
+export type FsEntry = Schemas["FsEntry"];
+export type FsListResponse = Schemas["FsListResponse"];
+
+export type AutoLabelRequest = Schemas["AutoLabelRequest"];
+export type AutoLabelProposal = Schemas["AutoLabelProposal"];
+export type AutoLabelResponse = Schemas["AutoLabelResponse"];
+
+export type SandboxInferRequest = Schemas["SandboxInferRequest"];
+export type SandboxInstance = Schemas["SandboxInstance"];
+export type SandboxStage1Result = Schemas["SandboxStage1Result"];
+export type SandboxStage2CropResult = Schemas["SandboxStage2CropResult"];
+export type SandboxInferResponse = Schemas["SandboxInferResponse"];
+
+export type VgConfigRequest = Schemas["VgConfigRequest"];
+export type VgHealthResponse = Schemas["VgHealthResponse"];
+export type VgExportRequest = Schemas["VgExportRequest"];
+export type VgExportResponse = Schemas["VgExportResponse"];
+export type VgPriorProposal = Schemas["VgPriorProposal"];
+
 export type ComparisonReport = Schemas["ComparisonReport"];
 export type ComparedRun = Schemas["ComparedRun"];
 export type ComparedSample = Schemas["ComparedSample"];

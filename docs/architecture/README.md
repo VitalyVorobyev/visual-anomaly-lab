@@ -23,27 +23,28 @@ the record is right about what was chosen** ([the index](../adr/README.md)).
 
 What works today and what is open is in [`roadmap.md`](../roadmap.md) and [`backlog.md`](../backlog.md);
 the gates and their numbers are in [`measurements.md`](../measurements.md); procedures for users and
-extenders are in the book (`book/src/`).
+extenders live under `docs/architecture/` and `.agents/skills/`, and user workflows live in the [user guide](../../book/src/introduction.md).
 
 ---
 
 ## Overview
 
-`visual-anomaly-lab` is a **local desktop research workbench** for visual anomaly detection, aimed at being a
-*universal* explorer for arbitrary image datasets. The showcase dataset (images of a manufactured circular
-part) is one reference dataset, not the scope; only an optional classical baseline may exploit its geometry.
-Several methods are trained, evaluated and compared on the *same* dataset under the *same* evaluation
-protocol, with results that are persisted, reopenable and reproducible.
+`visual-anomaly-lab` is a **browser-first Smart Vision Lab** for **object detection** and **anomaly
+detection** on arbitrary image datasets (paired with optional few-shot and semantic segmentation tasks behind
+`ANOMALY_LAB_ENABLE_SEGMENTATION`). It integrates directly with the surrounding vision ecosystem —
+`@vitavision/*` packages in `lab-ui`, `vision-guidance`, and `vision-metrology`. The showcase dataset (images
+of a manufactured circular part) is one reference dataset, not the scope; only an optional classical baseline
+may exploit its geometry. Several methods are trained, evaluated and compared on the *same* dataset under
+the *same* evaluation protocol, with results persisted, reopenable and exportable.
 
 | Stage | What the user does |
 | --- | --- |
-| **Import** | Point the app at a folder of images; review a proposed manifest; commit it into the catalog. |
-| **Label & split** | Label samples, version source-frame defect masks, create train/val/test splits. |
-| **Train** | Create an experiment (dataset + split + method + config + preprocessing) and run it as a job with live progress and logs. |
-| **Infer** | Score a subset or individual samples, producing per-image scores and anomaly maps. |
-| **Evaluate** | Threshold-independent metrics, an interactive threshold, FP/FN inspection, ranked lists. |
-| **Compare** | Put several experiments side by side under one protocol. |
-| **Export** | Publish a supported fitted method as a checksummed ONNX bundle after parity. |
+| **Data** | Import folders, COCO, YOLO or `vg-survey-scenes/1` trees; inspect frames, channels, truth boxes/masks, and triage anomaly labels. |
+| **Annotate** | Draw source-frame boxes and regions in `@vitavision/stage2d`, run auto-labeling (`owlv2` or a scored detector), and export COCO / YOLO. |
+| **Train** | Compose detection or anomaly runs on a split with SchemaForm options and live training curves. |
+| **Evaluate** | Read AP / AUROC / PRO KPIs, PR & ROC curves, per-sample outcomes, and filter to mistakes. |
+| **Compare** | Benchmark N runs on the same split side by side with synchronized views and disagreement triage. |
+| **Deploy** | Run live 1-stage or 2-stage (Detector → crop → Anomaly) sandbox inference, export verified ONNX Bundle v3 packages, and export/bind `vision-guidance` proposal bridges. |
 
 ## Non-goals
 
@@ -76,21 +77,22 @@ scalability**.
 
 ```mermaid
 flowchart TB
-    subgraph desktop["Tauri desktop app"]
-        UI["React + TypeScript UI<br/>Vite build, runs in WebView"]
-        SHELL["Tauri shell (Rust)<br/>spawns sidecar, reads port from child,<br/>teardown on exit"]
+    subgraph browser["Browser UI (@vitavision/workbench)"]
+        UI["React + TypeScript SPA<br/>Data · Annotate · Train · Evaluate · Compare · Deploy"]
     end
 
-    subgraph backend["FastAPI sidecar — 127.0.0.1, no auth"]
-        API["App factory + routers<br/>datasets · annotations · regions · import · splits ·<br/>experiments · compare · jobs · images · assets · export"]
+    subgraph backend["FastAPI server — 127.0.0.1, no auth"]
+        API["App factory + routers<br/>datasets · fs · annotations · regions · import · splits ·<br/>experiments · compare · ecosystem · sandbox · auto-label · jobs · images · assets"]
+        SPA["Static SPA fallback (--static-dir)"]
         WS["WebSocket /ws/jobs/{id}"]
-        REG["Model plugin registry"]
+        REG["Model plugin registry (detection + anomaly + metrology)"]
         QUEUE["Job queue (single-slot FIFO)"]
-        EVAL["Evaluation layer"]
+        RES["Resident sandbox / diagnostic worker"]
+        EVAL["Evaluation layer (COCO AP + anomaly ROC/PRO)"]
         MEDIA["Media / thumbnail cache"]
     end
 
-    WORKER["Job worker subprocess<br/>one per train / infer / import job"]
+    WORKER["Job worker subprocess<br/>one per train / infer / import / export job"]
 
     subgraph storage["Local storage"]
         DB[("SQLite<br/>data/app.sqlite3")]
@@ -101,11 +103,10 @@ flowchart TB
 
     UI -->|"HTTP + WebSocket"| API
     UI -.->|"WebSocket"| WS
-    SHELL -->|"spawn / SIGTERM"| API
-    API -.->|"ready line on stdout: port"| SHELL
-    SHELL -->|"injects base URL"| UI
+    API --> SPA
 
     API --> QUEUE
+    API --> RES
     API --> EVAL
     API --> MEDIA
     QUEUE -->|"spawn, JSON-lines on stdout"| WORKER
@@ -119,71 +120,39 @@ flowchart TB
     MEDIA --> THUMB
     MEDIA -->|"decode"| PRIV
     API --> ART
-
-    BROWSER["Plain browser (dev mode)"] -.->|"same HTTP API"| API
 ```
 
 ## Components
 
-**React + TypeScript UI (WebView).** All application screens ([frontend](frontend.md)). A pure
-HTTP/WebSocket client with no privileged capability and no Tauri-only API for core functionality; job
-progress arrives over WebSocket. It reads its backend base URL from the value the shell injects, falling
-back to `http://127.0.0.1:8000` so the same bundle runs in a browser.
+**React + TypeScript SPA (`frontend/`).** Six focused workspaces inside `@vitavision/workbench`'s
+`AppShell` and `NavRail` ([frontend](frontend.md)). It communicates purely over HTTP/WebSocket, using
+same-origin `/api` + `/ws` routes when served by FastAPI or proxied by Vite (or `VITE_API_URL` /
+`?api=` overrides).
 
-**Tauri shell (Rust).** Thin desktop wrapper whose entire job is process lifecycle (ADR-0003):
-
-- **find `uv` by absolute path.** An app launched from Finder inherits `/usr/bin:/bin:/usr/sbin:/sbin`,
-  which holds no `uv`. The shell tries `ANOMALY_LAB_SIDECAR_CMD`, then every `PATH` entry, then
-  `~/.local/bin` and the Homebrew and MacPorts directories, and reports every path it tried when none
-  holds an executable. It also checks the checkout is still where the build recorded it
-  (`ANOMALY_LAB_REPO_ROOT` overrides);
-- **spawn the sidecar** with the data directory in its environment and `ANOMALY_LAB_PORT=0`, then **read
-  the port back from the child**: the sidecar binds the socket itself and announces
-  `{"ev":"ready","port":N,"pid":N}` as one JSON line on stdout (the ADR-0009 envelope). The OS-chosen port
-  is never released between choosing and serving, so there is no bind → close → re-bind race;
-- **build the window only once the sidecar is ready**, injecting the base URL as `window.__ANOMALY_LAB__`
-  before the page loads, so the UI needs no retry-on-boot logic (ADR-0012);
-- **build the window anyway when the backend did not start**, injecting `startupError` — the cause, the
-  paths searched and the backend's last lines of output — for the page to paint ([frontend](frontend.md)).
-  A backend that refuses to start says why in an `{"ev":"error","message":…}` line instead of the ready
-  line, and that sentence becomes the headline: a catalogue from another schema version is refused this
-  way, naming the database file to delete ([domain model](domain-model.md)).
-  Nothing in the setup hook may return an error: on macOS it runs inside `did_finish_launching`, where a
-  panic becomes `abort()` with no window;
-- **tear down on exit** — `SIGTERM` to the child's process group, a grace period, then `SIGKILL`; the
-  sidecar in turn terminates any running job worker. Closing the last window quits the application.
-
-Stdout carries structured events, so the sidecar logs to **stderr**, and the shell drains **both** pipes
-for the life of the process — a child whose pipe fills up blocks on write.
-
-macOS has no `PDEATHSIG`, so none of this runs when the shell is force-quit or crashes. The sidecar
-therefore **watches its parent itself**: given `ANOMALY_LAB_PARENT_PID` it probes that pid with signal 0
-and exits when it disappears. It probes the recorded pid rather than `os.getppid()` because `uv run` sits
-between the shell and the interpreter. This watchdog is what guarantees no orphaned Python process
-survives an app crash.
-
-The shell also provides native file and folder pickers for import, since a browser cannot return a
-server-visible absolute path.
-
-**FastAPI sidecar.** The entire backend. Bound to `127.0.0.1` only, no authentication ([security and privacy](security.md)). Routers:
+**FastAPI server.** The entire backend and SPA host. Bound to `127.0.0.1` by default, no authentication
+([security and privacy](security.md)). Key routers:
 
 | Router | Prefix | Responsibility |
 | --- | --- | --- |
 | `datasets` | `/api/datasets` | dataset CRUD and deletion preview, channel dictionary, sample listing/filtering, label edits |
-| `annotations` | `/api/datasets/…/annotation-labels`, `/api/images/…/annotations` | label taxonomy, optimistic draft editing, immutable revisions, PNG/LabelMe/COCO import and export |
+| `fs` | `/api/fs` | safe server-side directory listing under `ANOMALY_LAB_BROWSE_ROOTS` (or `$HOME` / `/`) |
+| `annotations` | `/api/datasets/…/annotation-labels`, `/api/images/…/annotations`, `/api/datasets/…/export-annotations` | label taxonomy, optimistic draft editing, immutable revisions, PNG/LabelMe/COCO/YOLO import & export |
+| `auto_label` | `/api/images/{id}/auto-label` | bounding-box proposals from OWLv2 prompts or a scored detector |
 | `import` | `/api/import` | `scan` (produce manifest) and `commit` (create rows); `verify` re-check |
 | `reference_packs` | `/api/reference-packs` | discover complete local VisA/GKN/FSS-1000/PKU-Market-PCB packs and register missing datasets atomically |
 | `splits` | `/api/splits` | create/list seeded or imported splits, per-subset counts, assignments |
 | `region_profiles` | `/api/region-extractors`, `/api/region-profiles` | extractor catalogue, immutable profiles, bounded preview/build, prepared images and guarded revision deletion |
 | `segment_assist` | `/api/segment-assist`, `/api/images/…/segment-assist` | MobileSAM readiness and temporary prompt-guided mask suggestions |
-| `explore` | `/api/explore`, `/api/images/…/explore`, `/api/images/…/explore/text` | which frozen encoders can run, and what one sees in an image: similarity, clusters, false colour; SAM 3's instances for a phrase; a mask as a candidate |
-| `experiments` | `/api/experiments` | a package of four modules on one prefix: `crud` (model catalogue/schema, search, create/detail/delete), `runs` (train/infer/export, re-evaluate), `results` (rankings, thresholds, curves, previews, artifacts) and `diagnostics`; `views` holds their shared read models |
-| `compare` | `/api/compare` | compatible multi-run metrics, operating points and per-sample agreement |
+| `explore` | `/api/explore`, `/api/images/…/explore`, `/api/images/…/explore/text` | DINO/SAM exploration maps |
+| `experiments` | `/api/experiments` | `crud` (model catalogue/schema with licenses, search, create/detail/delete), `runs` (train/infer/export, re-evaluate), `results` (rankings, thresholds, detection outcomes & boxes, curves, previews, artifacts), `diagnostics`, and `views` |
+| `compare` | `/api/compare` | compatible multi-run metrics (anomaly + detection), operating points and per-sample agreement |
+| `sandbox` | `/api/sandbox/infer` | live 1-stage and 2-stage (Detector → crop → Anomaly) inference on catalog or uploaded frames |
+| `ecosystem` | `/api/ecosystem/vg/*`, `/api/experiments/{id}/export-vg-proposals` | offline `vg-scene-proposals/1` export and live `vision-guidance` HTTP proposal bridge |
 | `jobs` | `/api/jobs`, `/ws/jobs/{id}` | status, cancel, metrics, log tail and live progress for generic background work |
-| `images` | `/api/images` | thumb / preview / full pixel delivery, prepared previews and anomaly-map PNG rendering |
-| `image_truth` | `/api/images/…/truth` | an image's truth as the sample viewer draws it: its classes, drawn boxes and a region overlay in the classes' colours |
+| `images` | `/api/images` | thumb / preview / full pixel delivery, prepared previews, label maps, box maps and anomaly-map PNG rendering |
+| `image_truth` | `/api/images/…/truth` | an image's truth as shown in viewers: its classes, drawn boxes and region overlays |
 | `model_assets` | `/api/model-assets` | licensed asset catalogue, verified install/external source and app-owned removal |
-| `health` / `ws` | `/api/health`, `/ws/echo` | liveness, version/database state and transport diagnostics |
+| `health` / `ws` | `/api/health`, `/ws/echo` | liveness, version/database state, `enabled_tasks`, `extras` availability, and transport diagnostics |
 
 **Routers present; services decide.** The two routers with the most orchestration hand it to a service:
 `annotations/service.py` (drafts, revisions, scope, interchange) and `experiments/service.py` (creation,
@@ -201,9 +170,12 @@ client noticing. An exception joins a category by inheriting from it: `GroundTru
 HTTP — a missing `If-Match` header is 428.
 
 **Model plugin registry.** A name → class dictionary of methods (ADR-0007) whose keys are persisted in
-`Experiment.model_type`: `pixel_reference`, `efficientad_custom`, `patchcore_anomalib`, `dinomaly_custom`,
-`glass_anomalib`, `dino_memory`, `subspace_ad`. Adding a method means adding a module and a registry entry
-— nothing else in the application changes ([methods](methods.md)).
+`Experiment.model_type`, covering object detection (`rtdetr_v2`, `torchvision_det`, `owlv2_zeroshot`,
+`vm_shape_matcher`, `vm_blob_detector`, `dino_linear_det`, `color_detector`, optional `ultralytics_yolo`),
+anomaly detection (`pixel_reference`, `efficientad_custom`, `patchcore_anomalib`, `dinomaly_custom`,
+`glass_anomalib`, `dino_memory`, `subspace_ad`, `anomalyvfm_anomalib`), and optional segmentation methods.
+Each plugin declares `license` and `license_tier` (`permissive` vs `copyleft`). Adding a method means adding
+a module and a registry entry — nothing else in the application changes ([methods](methods.md)).
 
 **Storage.** SQLite at `data/app.sqlite3` holds metadata, configuration, scores and paths
 ([domain model](domain-model.md)); the artifact store at `data/artifacts/exp-<id>/` holds method state,
@@ -211,20 +183,16 @@ anomaly maps, logs and exports; the thumbnail cache is `data/thumbnails/` ([medi
 live outside the repository and are read-only: the backend decodes them and never writes to that tree
 (ADR-0022).
 
-## Standalone backend
+## Serving modes
 
-The sidecar has **no dependency on Tauri** (ADR-0003). During development it runs directly:
+The built frontend (`frontend/dist`) can be served directly by FastAPI on a single port via
+`python -m anomaly_lab.serve` (`--static-dir`, defaulting to `./frontend/dist` when present):
 
 ```
-uv run --directory backend uvicorn anomaly_lab.api.app:create_app --factory --reload --port 8000
+uv run --directory backend python -m anomaly_lab.serve --port 8000
 ```
 
-and the React app runs under `vite dev` against it. Every feature is exercisable from a plain browser, so
-the Python and TypeScript halves are independently testable.
-
-CORS is permitted in dev mode only, and covers `http://localhost:*` and `http://127.0.0.1:*` **plus
-`tauri://localhost` and `http://tauri.localhost`** — the Tauri v2 WebView origins, which a rule written
-for localhost ports would miss.
-
-`scripts/dev-backend.sh` (the command above), `scripts/dev-frontend.sh` (Vite against it) and
-`scripts/dev-app.sh` (the full desktop app) wrap the three ways to run the system.
+During frontend development, `scripts/dev-backend.sh` runs uvicorn on port `8000` and
+`scripts/dev-frontend.sh` runs Vite with same-origin `/api` and `/ws` proxies to it; `scripts/run-lab.sh`
+builds and launches the browser-served app. CORS is permitted in dev mode for `http://localhost:*` and
+`http://127.0.0.1:*`.

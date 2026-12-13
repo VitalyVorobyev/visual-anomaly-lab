@@ -1,22 +1,16 @@
-"""Sidecar entrypoint — `python -m anomaly_lab.serve`.
+"""Standalone web server entrypoint — `python -m anomaly_lab.serve`.
 
-Started by the Tauri shell (ADR-0003). Three things distinguish it from plain `uvicorn`:
-
-1. **It binds the listening socket itself.** With `ANOMALY_LAB_PORT=0` the OS assigns a
-   free port, and because the socket is never released between choosing and serving,
-   there is no bind → close → re-bind race. This is why the *child* announces the port
-   rather than the shell allocating one (ADR-0003).
-2. **stdout is a structured channel.** The port is announced as one JSON line using the
-   ADR-0009 event envelope, so uvicorn's logging is redirected to stderr. ADR-0009 names
-   "a stray print corrupts the stream" as an accepted risk; keeping the two streams
-   separate from the start is the cheap mitigation.
-3. **It self-terminates when orphaned.** macOS has no `PDEATHSIG` equivalent, so a
-   force-quit or crash of the shell runs no cleanup handler at all. This watchdog is what
-   actually satisfies "closing the app leaves no orphaned Python process".
+1. **Binds the listening socket before announcing readiness.** With `ANOMALY_LAB_PORT=0` the OS
+   assigns a free port without a bind → close → re-bind race.
+2. **stdout carries only the JSON ready/error event**, keeping uvicorn logs on stderr so tools
+   like `scripts/gen-api-types.sh` can parse the port cleanly.
+3. **Serves the built React studio** when `--static-dir` or `ANOMALY_LAB_STATIC_DIR` (or the
+   checkout's `frontend/dist/`) is present.
 """
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import copy
 import json
@@ -25,12 +19,14 @@ import os
 import sys
 import threading
 import time
+import webbrowser
+from pathlib import Path
 from typing import Any
 
 import uvicorn
 
 from anomaly_lab.api.app import create_app
-from anomaly_lab.config import Settings, get_settings
+from anomaly_lab.config import Settings, default_static_dir, get_settings
 from anomaly_lab.db.migrate import SchemaVersionError, apply_schema
 
 logger = logging.getLogger("anomaly_lab.serve")
@@ -96,12 +92,55 @@ def _announce_fatal(message: str) -> None:
     sys.stderr.flush()
 
 
-def main() -> int:
-    settings: Settings = get_settings()
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Run the visual-anomaly-lab local web server.")
+    parser.add_argument("--host", default=None, help="Bind host (defaults to ANOMALY_LAB_HOST).")
+    parser.add_argument(
+        "--port", type=int, default=None, help="Bind port (defaults to ANOMALY_LAB_PORT)."
+    )
+    parser.add_argument(
+        "--static-dir",
+        type=Path,
+        default=None,
+        help="Built SPA directory to serve (defaults to frontend/dist when present).",
+    )
+    parser.add_argument(
+        "--no-static",
+        action="store_true",
+        help="Serve the API only without mounting a static frontend bundle.",
+    )
+    parser.add_argument(
+        "--open",
+        dest="open_browser",
+        action="store_true",
+        help="Open the local web studio in the default browser once ready.",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args([] if argv is None else argv)
+    base: Settings = get_settings()
+    static_dir: Path | None
+    if args.no_static:
+        static_dir = None
+    elif args.static_dir is not None:
+        static_dir = args.static_dir.expanduser().resolve()
+    elif base.static_dir is not None:
+        static_dir = base.static_dir
+    else:
+        static_dir = default_static_dir()
+
+    settings = base.model_copy(
+        update={
+            "host": args.host if args.host is not None else base.host,
+            "port": args.port if args.port is not None else base.port,
+            "static_dir": static_dir,
+        }
+    )
     settings.ensure_directories()
 
-    # Open the catalogue before announcing readiness. A shell waiting on the ready line
-    # should see this process exit with a message rather than hang until its timeout.
+    # Open the catalogue before announcing readiness.
     try:
         apply_schema(settings.db_path)
     except SchemaVersionError as exc:
@@ -126,9 +165,13 @@ def main() -> int:
     sys.stdout.write(json.dumps({"ev": "ready", "port": port, "pid": os.getpid()}) + "\n")
     sys.stdout.flush()
 
+    if args.open_browser:
+        url = f"http://{settings.host}:{port}"
+        threading.Timer(0.25, lambda: webbrowser.open(url)).start()
+
     server.run(sockets=[sock])
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

@@ -2,10 +2,10 @@
 
 This is a single-user, local research tool, and the security model is stated plainly:
 
-- **Local-only binding.** The FastAPI sidecar binds `127.0.0.1` exclusively — never `0.0.0.0`. It is not
-  reachable from the network, and the port is ephemeral in packaged builds.
+- **Local-only binding.** The FastAPI server binds `127.0.0.1` exclusively — never `0.0.0.0`. It is not
+  reachable from the network by default.
 - **No authentication, by design.** Tokens on a loopback-only single-user process would add ceremony
-  without changing the threat model (ADR-0003). The API must not be exposed beyond loopback without
+  without changing the threat model. The API must not be exposed beyond loopback without
   revisiting this.
 - **Private data contract (ADR-0022).** Source images never enter the repository or leave the machine:
   - they live **outside the working tree**, so `git add -A` cannot reach them;
@@ -14,9 +14,9 @@ This is a single-user, local research tool, and the security model is stated pla
   - `scripts/check-repo-safety.sh` is a pre-push guard that fails if anything private is staged;
   - nothing in the backend uploads, telemeters or phones home; model weights are downloaded from public
     sources only, and only on explicit user action.
-- **Path handling.** Import roots come from the user via a native picker. Media endpoints serve files only
-  by `image_id` through the database — never by a client-supplied path — so no request can read an
-  arbitrary file.
+- **Path handling.** Server-side folder browsing (`GET /api/fs/list`) stays scoped to configured
+  `ANOMALY_LAB_BROWSE_ROOTS` (or `$HOME` / `/`), and media endpoints serve files only by `image_id` through
+  the database — never by an arbitrary client-supplied file path.
 - **Destructive path handling.** Experiment deletion removes artifacts only when the stored path is exactly
   `data/artifacts/exp-<id>`; region profile deletion applies the same rule to
   `data/region-profiles/profile-<id>`, every size's build beneath it. Dataset deletion composes those directories with exact image-id

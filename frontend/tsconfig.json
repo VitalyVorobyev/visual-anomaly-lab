@@ -1,9 +1,7 @@
 {
-  // The shared compiler options (strict, noUncheckedIndexedAccess, exactOptionalPropertyTypes,
-  // verbatimModuleSyntax, bundler resolution) come from @vitavision/config-ts.
   "extends": "@vitavision/config-ts/tsconfig.json",
   "compilerOptions": {
     "types": ["vite/client"]
   },
-  "include": ["src", "e2e", "vite.config.ts", "playwright.config.ts", "eslint.config.js"]
+  "include": ["src", "e2e", "vite.config.ts", "playwright.config.ts"]
 }

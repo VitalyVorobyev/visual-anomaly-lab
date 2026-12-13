@@ -7,34 +7,26 @@ Open work only. Anything shipped is described in the [handbook](architecture/REA
 is started rather than after. Sizes include reading the generated code properly — a task is not done
 until its output has been reviewed.
 
+## Object detection & ecosystem gates
+
+- [ ] **Record predeclared detection benchmark gates** (M): run reproducible PKU-Market-PCB / COCO subset gates
+      for `rtdetr_v2`, `torchvision_det`, `owlv2_zeroshot`, `vm_shape_matcher`, and `vm_blob_detector` and
+      record the verdicts in [measurements.md](measurements.md) to promote a default `RECOMMENDED` detector.
+- [ ] **Real-pixel ONNX parity sweep for Bundle v3 detectors** (S): extend `scripts/export-parity-gate.py`
+      (which gates anomaly bundles today) to check real-image box/score parity on exported `rtdetr_v2` and
+      `torchvision_det` bundles through `deployment/runner/`.
+- [ ] **Playwright visual pass on rebuilt workspaces** (S): extend `scripts/e2e-seed.py` and refresh
+      visual screenshot baselines for the six rebuilt workspaces (`data`, `annotate`, `train`, `evaluate`,
+      `compare`, `deploy`).
+
 ## Interface
 
-- [ ] **A disabled tab says why on screen, upstream in lab-ui** (S): the experiment page's
-      Architecture and Inspector tabs, when a run recorded nothing for them, explain themselves only
-      in a `title` tooltip — the one reason `lab-visual-pass --states` still reports. `Tabs` would
-      show the reason on focus and hover through its own `Tooltip`; release, then drop the `title`s.
-      The editor's disabled Discard has the same shape.
-- [ ] **A sortable column header, upstream in lab-ui** (S): the experiment catalogue orders by
-      header buttons, but `Table` cannot set `aria-sort` on the `<th>`, so a screen reader hears a
-      button rather than a sorted column. Add a `sort` prop to `Column`, release, and move the
-      catalogue's `SortHeader` onto it.
-- [ ] **A segmented control that fits five choices, upstream in lab-ui** (S): Explore's mode picker
-      has five segments, one more than the sample viewer's 288-px rail holds on a line, so it wraps
-      and Text sits on a row of its own. `SegmentedControl` could share its width across the
-      segments (or tighten their padding) when they would not fit; release, then drop the
-      `flex-wrap` in `routes/sample/ExploreSection.tsx`.
-- [ ] **A thumbnail that shows its truth at thumbnail size** (S): the guided run's strips lay the
-      source-sized outline from `GET /api/images/{id}/mask` over each thumbnail, and at 112 px a VisA
-      defect is a speck and a PKU-Market-PCB box is a hairline nobody can find. Serve a thumbnail
-      cropped to the truth's region (padded, one per class) or an outline drawn at the thumbnail's
-      size, and use it in the Goal and Split strips.
-- [ ] **Few-shot presets from coverage, as readiness counts it** (S): on VisA the guided run and the
-      create form offer few-shot segmentation, because the imported defect masks give `defect`
-      coverage, but the split presets read `class_counts`, which counts class-table revisions only, so
-      no 1-shot or 5-shot preset is offered and the Split step can only point at Splits. One reading of
-      "a class a sample shows" should feed both.
+- [ ] **Show truth overlays cleanly at thumbnail size** (S): serve zoomed or thumbnail-resolution overlays so
+      tiny VisA defects and thin PKU-Market-PCB boxes remain legible in grid tiles.
+- [ ] **Few-shot presets from coverage, as readiness counts it** (S): align `class_counts` and coverage reads
+      so few-shot split presets appear consistently when segmentation mode is enabled (`ANOMALY_LAB_ENABLE_SEGMENTATION=true`).
 
-## Few-shot segmentation
+## Few-shot & supervised segmentation (optional, gated off by default)
 
 The second task (ADR-0040), in dependency order. Each item is one PR.
 
@@ -67,29 +59,15 @@ runs on the frozen-DINO path and has had its public gates on VisA and PKU-Market
 
 ## Methods
 
-- [ ] **ONNX export for `dino_memory`'s single-image modes** (M): `per_image` fusion has a real
-      single-input graph — encoder, distance kernel, upsample, blur — and `portable_formats` is empty
-      today because `feature_concat` does not, and a format that is true for one configuration of a
-      method is worse than an absent one. Either the capability becomes configuration-aware at the
-      export seam, or the export refuses `feature_concat` by name the way `pixel_reference` refuses a
-      multi-reference bank.
-- [ ] **Give PatchCore the tuning EfficientAD got, then re-compare** (M): the first head-to-head is
-      defaults against a tuned run, so the 0.047 sample ROC-AUC gap says nothing about the methods.
-      `backbone`, `layer_set`, `coreset_ratio` and `max_candidate_vectors` are all fields, so each is
-      an ablation the comparison screen can already show.
-      At 768 × 768 the shipped `max_candidate_vectors` keeps about 2 % of each image's patches, and the
-      AnomalyVFM gate's control scored 0.63 image ROC-AUC there ([measurements.md](measurements.md)): a
-      frame-aware cap belongs in the same ablation.
-- [ ] **Run both on the official one-class split** (`official-1cls`, split 2) (S): every number so
-      far is on a generated split, and nothing is compared to a published figure until the official
-      protocol runs.
+- [ ] **Give PatchCore focused hyperparameter ablations** (M): compare `backbone`, `layer_set`,
+      `coreset_ratio`, and `max_candidate_vectors` (including frame-aware caps at 768 × 768 where
+      the default keeps ~2% of patches; [measurements.md](measurements.md)).
+- [ ] **Run anomaly benchmarks on `official-1cls` split 2** (S): benchmark candidates directly on
+      the official published protocol.
 - [ ] **Measure the custom EfficientAD hypotheses in order** (S each, mostly unattended compute):
-      the step-budget curve first — one run continues into three points — then `calibration_holdout`,
-      then `score_reduction`.
-- [ ] **Run the teacher protocol sweep** (M, postponed): three runs at 30 000 steps is about three
-      and a half hours, and the sweep's design changed underneath it — with new runs no longer using
-      the anomalib teacher, the like-for-like leg is a deliberate exercise rather than routine.
-      `protocol.py` is written and takes the budget as an argument.
+      step-budget curve (`calibration_holdout`, `score_reduction`).
+- [ ] **Teacher distillation protocol sweep** (M, deferred): optional controlled study using `protocol.py`
+      over an explicit step budget.
 - [ ] **Make the custom autoencoder resolution-agnostic** (M): replace the hard-coded `//64 - 1`
       upsample ladder and the 8×8 bottleneck so the 256 px floor goes away. The guard refusing
       smaller inputs is honest, but it refuses a configuration the architecture could support.

@@ -66,15 +66,27 @@ images, but they are not attached, so the image is a confirmed absence of the cl
 
 Reads a table the dataset ships. Every column name is an option, as are the values meaning normal, defective
 and each subset. `filter_column` / `filter_value` turn one table covering a benchmark family into one dataset
-per class — the one-class protocol those benchmarks are scored under. With `channel_column`, rows sharing a
-sample identity become one multi-channel sample. `csv_table` carries the source's **published partition**
-into the manifest, which `SplitStrategy.IMPORTED` materializes ([domain model](domain-model.md)); an official
-one-class protocol usually has **no `val` subset**, and an empty validation set is ordinary.
+per class — the one-class protocol those benchmarks are scored under. With `channel_column`, rows sharing a sample identity become one multi-channel sample. `csv_table` carries the
+source's **published partition** into the manifest, which `SplitStrategy.IMPORTED` materializes
+([domain model](domain-model.md)); an official one-class protocol usually has **no `val` subset**, and an
+empty validation set is ordinary.
 
-### Manifest and warnings
+### `coco_detection`
 
-The manifest holds proposed samples `{group_key, label, images: [{path, channel}]}`, the channel mapping and a
-non-fatal `warnings` list:
+Imports COCO JSON object-detection annotations (auto-discovering `annotations/instances_*.json`, `_annotations.coco.json`, or explicit `annotation_file`): resolves categories, converts `[x, y, width, height]` boxes into `ManifestBox` entries on each `ManifestSample`, and optionally maps folder subsets (`train`/`val`/`test`) into imported split assignments.
+
+### `yolo_detection`
+
+Imports YOLO / Ultralytics directories via stdlib-parsed `data.yaml` and per-image normalized `<stem>.txt` label files: resolves class names, denormalizes `[cx, cy, w, h]` into pixel boxes (`ManifestBox`), and carries subset folders into imported splits without requiring third-party YAML packages.
+
+### `vg_survey_scenes`
+
+Imports `vision-guidance` `vg-survey-scenes/1` trees by reading `scene_*.json` camera frames while refusing any forbidden ground-truth pose/target keys.
+
+### Manifest, boxes and warnings
+
+The manifest holds proposed samples `{group_key, label, images: [{path, channel}], boxes?}`, the channel
+mapping and a non-fatal `warnings` list:
 
 - a sample whose channel count differs from its siblings is a **warning, not an error** — variable channel
   counts are legitimate data;
@@ -110,10 +122,20 @@ mechanism: each VisA class gets the root `visa/<class>` while scanning from `vis
 ## Commit — `POST /api/import/commit`
 
 Takes the (possibly edited) manifest, creates or updates `Dataset`, `Channel`, `Sample` and `Image` rows in
-one transaction, and **saves the committed manifest to `data/manifests/`**. It is **synchronous**: walking
-and hashing happened during the scan. It is idempotent, never downgrades a hand-made label, and reports
-rather than deletes a recorded file the manifest no longer mentions. The stored manifest is the
-reproducibility record — which files became which samples under which channel mapping.
+one transaction, materializes any `boxes` into an idempotent initial completed annotation revision per image
+(returning the committed box count alongside sample counts), and **saves the committed manifest to
+`data/manifests/`**. It is **synchronous**: walking and hashing happened during the scan. It is idempotent,
+never downgrades a hand-made label, and reports rather than deletes a recorded file the manifest no longer
+mentions. The stored manifest is the reproducibility record — which files became which samples under which
+channel mapping.
+
+Annotation export (`GET /api/datasets/{dataset_id}/export-annotations?format=coco|yolo`) writes the active
+annotation taxonomy and current box revisions back out as COCO JSON or a YOLO ZIP archive.
+
+## Server-side directory browser
+
+The browser UI browses directories directly on the host via `GET /api/fs/list`, scoped to configured
+`ANOMALY_LAB_BROWSE_ROOTS` (or `$HOME` / `/` when unset) and reporting folder paths without uploading files.
 
 ## Invariants
 

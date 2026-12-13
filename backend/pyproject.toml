@@ -26,10 +26,17 @@ dl = [
     # `model_assets.py` sets `huggingface_hub.constants` attributes directly, so the
     # dependency is ours rather than timm's to carry transitively.
     "huggingface-hub>=1.26",
+    "scipy>=1.14",
     "timm>=1.0.24",
     "torch>=2.13",
     "torchvision>=0.28.0",
     "transformers>=5.17",
+]
+metrology = [
+    "vision-metrology>=0.3",
+]
+yolo = [
+    "ultralytics>=8.3",
 ]
 
 [dependency-groups]
@@ -120,6 +127,8 @@ module = [
     "mobile_sam.*",
     "onnxruntime",
     "onnxruntime.*",
+    "scipy",
+    "scipy.*",
     "timm",
     "timm.*",
     "torch",
@@ -127,6 +136,10 @@ module = [
     "torchvision.*",
     "transformers",
     "transformers.*",
+    "ultralytics",
+    "ultralytics.*",
+    "vision_metrology",
+    "vision_metrology.*",
 ]
 ignore_missing_imports = true
 follow_untyped_imports = true
@@ -139,8 +152,10 @@ follow_untyped_imports = true
 # property of the checking environment rather than of the code.
 [[tool.mypy.overrides]]
 module = [
+    "anomaly_lab.models.dino_memory_portable",
     "anomaly_lab.models.efficientad_nets",
     "anomaly_lab.models.dinomaly_nets",
+    "anomaly_lab.models.rtdetr_v2",
     "anomaly_lab.models.subspace_portable",
 ]
 disallow_subclassing_any = false

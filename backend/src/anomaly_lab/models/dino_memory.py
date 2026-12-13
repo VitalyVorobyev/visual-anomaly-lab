@@ -1812,3 +1812,105 @@ class DinoMemoryModel(AnomalyModel):
             self._gaussian_precision = gaussian["precision"]
             self._gaussian_dims = gaussian["dims"]
             self._gaussian_lambda = gaussian["lambda"]
+
+    # ------------------------------------------------------------------ ONNX export
+
+    def export_onnx(
+        self,
+        destination: Path,
+        preprocessing: PreprocessingConfig,
+    ) -> Any:
+        import torch
+
+        from anomaly_lab.deployment.protocol import OnnxGraphContract
+        from anomaly_lab.deployment.schema import ScalarTensorSpec, TensorDtype, TensorScore
+        from anomaly_lab.models.dino_backbone import pin_frame
+        from anomaly_lab.models.dino_memory_portable import PortableDinoMemory
+
+        if self.config.channel_fusion is not ChannelFusion.PER_IMAGE:
+            raise ValueError(
+                "dino_memory cannot export a single-image ONNX graph under "
+                "channel_fusion=feature_concat; use channel_fusion=per_image."
+            )
+        if self.config.scoring is not Scoring.GLOBAL_KNN or self._bank is None:
+            raise ValueError(
+                "dino_memory ONNX export requires scoring=global_knn with a fitted bank."
+            )
+        if self._encoder is None or self._grid is None:
+            raise RuntimeError("dino_memory must be fitted or loaded before ONNX export")
+
+        validate_prepared_size(self.config.backbone, preprocessing.width, preprocessing.height)
+        pinned = pin_frame(self._encoder.cpu(), self._grid[0], self._grid[1]).eval()
+        portable = PortableDinoMemory(
+            pinned,
+            indices=self.config.layers.indices,
+            bank=self._bank.cpu(),
+            num_neighbors=self.config.num_neighbors,
+            grid=self._grid,
+            output_size=(preprocessing.height, preprocessing.width),
+            blur_sigma=self.config.blur_sigma,
+            score_percentile=self.config.score_percentile,
+        ).eval()
+
+        dummy = torch.zeros(
+            (1, preprocessing.channels, preprocessing.height, preprocessing.width),
+            dtype=torch.float32,
+        )
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        torch.onnx.export(
+            portable,
+            (dummy,),
+            str(destination),
+            opset_version=18,
+            input_names=["input"],
+            output_names=["anomaly_map", "score"],
+            dynamo=False,
+        )
+        return OnnxGraphContract(
+            opset=18,
+            input_name="input",
+            output_name="anomaly_map",
+            score=TensorScore(
+                tensor=ScalarTensorSpec(name="score", dtype=TensorDtype.FLOAT32, shape=[1])
+            ),
+            absolute_tolerance=1e-4,
+            relative_tolerance=1e-4,
+        )
+
+    def portable_reference(self, input_nchw: np.ndarray) -> tuple[np.ndarray, float]:
+        import torch
+
+        if self._encoder is None or self._plan is None or self._grid is None:
+            raise RuntimeError("dino_memory must be fitted or loaded before portable_reference")
+        if self.config.channel_fusion is not ChannelFusion.PER_IMAGE:
+            raise ValueError("portable_reference requires channel_fusion=per_image")
+
+        tensor = torch.from_numpy(np.asarray(input_nchw, dtype=np.float32))
+        if tensor.shape[1] == 1:
+            tensor = tensor.expand(-1, 3, -1, -1)
+        from anomaly_lab.models.dino_backbone import pin_frame
+        from anomaly_lab.models.preprocessing import IMAGENET_MEAN, IMAGENET_STD
+
+        mean = torch.tensor(IMAGENET_MEAN, dtype=torch.float32).view(1, 3, 1, 1)
+        std = torch.tensor(IMAGENET_STD, dtype=torch.float32).view(1, 3, 1, 1)
+        normed = (tensor - mean) / std
+        pinned = pin_frame(self._encoder.cpu(), self._grid[0], self._grid[1]).eval()
+        with torch.no_grad():
+            maps = pinned.forward_intermediates(
+                normed,
+                indices=list(self.config.layers.indices),
+                norm=True,
+                output_fmt="NCHW",
+                intermediates_only=True,
+            )
+            import torch.nn.functional as functional
+
+            normed_layers = [functional.normalize(m, p=2.0, dim=1, eps=1e-12) for m in maps]
+            fused = functional.normalize(torch.cat(normed_layers, dim=1), p=2.0, dim=1, eps=1e-12)
+            patches = fused[0].flatten(1).transpose(0, 1)
+            scores = self._patch_scores(patches, self._plan)
+            size = (int(input_nchw.shape[2]), int(input_nchw.shape[3]))
+            _, blurred = self._anomaly_map(scores, size)
+            grid_values = scores.numpy().astype(np.float32)
+            score = float(np.percentile(grid_values, self.config.score_percentile))
+            return blurred[0, 0].numpy().astype(np.float32), score
