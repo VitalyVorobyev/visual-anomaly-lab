@@ -26,7 +26,9 @@ setenv.sh
 /backend/datasets/
 
 # ── App-managed runtime state (DB, artifacts, thumbnails) ──
-data/
+# Anchored so source directories named `data/` (e.g. `workspaces/data/`) are tracked.
+/data/
+/backend/data/
 results/
 
 # ── SQLite ─────────────────────────────────────────────────
@@ -62,9 +64,7 @@ frontend/dist/
 .vite/
 npm-debug.log*
 
-# ── Rust / Tauri ───────────────────────────────────────────
-frontend/src-tauri/target/
-frontend/src-tauri/gen/schemas/
+# ── Rust ───────────────────────────────────────────────────
 deployment/runner/target/
 
 # ── macOS ──────────────────────────────────────────────────
